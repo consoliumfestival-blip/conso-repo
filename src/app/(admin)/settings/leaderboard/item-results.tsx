@@ -16,6 +16,10 @@ import {
 } from 'lucide-react-native';
 import { SsfSelectMenu, type SsfSelectOption } from '@/components/ui/SsfSelectMenu';
 import { ItemResultsViewContext } from '@/core/contexts/itemResultsViewContext';
+import {
+  buildItemResultCategorySelectOptions,
+  resolveItemCategoryLabels,
+} from '../../../../core/utils/itemResultCategories';
 import { useFestival } from '../../../../core/hooks/useFestival';
 import { useFestivalCategories } from '../../../../core/hooks/useFestivalCategories';
 import { useGetLeaderboardSettings } from '../../../../core/hooks/useLeaderboardSettings';
@@ -125,7 +129,7 @@ export default function ItemResultsPage() {
   const queryClient = useQueryClient();
 
   // Load active festival ID
-  const { useActiveFestival, useItems } = useFestival();
+  const { useActiveFestival, useSelectableItems } = useFestival();
   const { data: activeFestival } = useActiveFestival();
   const festivalId = activeFestival?.id;
   const { data: leaderboardSettings } = useGetLeaderboardSettings(festivalId);
@@ -136,8 +140,8 @@ export default function ItemResultsPage() {
     leaderboardSettings.item_limit > 0
       ? leaderboardSettings.item_limit
       : null;
-  const { data: festivalCategories = [] } = useFestivalCategories(festivalId, true);
-  const { data: festivalItems = [] } = useItems(festivalId);
+  const { data: festivalCategories = [] } = useFestivalCategories(festivalId, false);
+  const { data: festivalItems = [] } = useSelectableItems(festivalId);
 
   // Load results
   const {
@@ -181,14 +185,14 @@ export default function ItemResultsPage() {
   const isResultsRefetching = filteredQuery.isRefetching;
   const refetchResults = filteredQuery.refetch;
 
-  const categoryOptions = useMemo(
-    () => ['all', ...festivalCategories.map((category) => category.code.toLowerCase())],
+  const categorySelectOptions = useMemo<SsfSelectOption[]>(
+    () => buildItemResultCategorySelectOptions(festivalCategories),
     [festivalCategories],
   );
-  const categorySelectOptions = useMemo<SsfSelectOption[]>(() => categoryOptions.map((code) => ({
-    value: code,
-    label: code === 'all' ? 'All Categories' : code.toUpperCase(),
-  })), [categoryOptions]);
+  const categoryOptions = useMemo(
+    () => categorySelectOptions.map((option) => option.value),
+    [categorySelectOptions],
+  );
   const typeSelectOptions: SsfSelectOption[] = [
     { value: 'all', label: 'All Types' },
     { value: 'individual', label: 'Individual' },
@@ -204,6 +208,15 @@ export default function ItemResultsPage() {
   ];
 
   const itemDetailsMap = useMemo(() => new Map(festivalItems.map((item) => [item.id, item])), [festivalItems]);
+  const itemCategoryLabelsMap = useMemo(
+    () => new Map(
+      festivalItems.map((item) => [
+        item.id,
+        resolveItemCategoryLabels(item.category_codes, festivalCategories),
+      ]),
+    ),
+    [festivalItems, festivalCategories],
+  );
 
   const publicOrderMap = useMemo(() => new Map(Object.entries(itemStats)
     .filter(([, stats]) => stats.public_order != null)
@@ -372,6 +385,7 @@ export default function ItemResultsPage() {
               const isAllPublicHidden = itemStats[group.item_id]?.all_hidden === true;
               const publicOrder = publicOrderMap.get(group.item_id);
               const isBeyondPublicLimit = publicResultLimit !== null && publicOrder !== undefined && publicOrder > publicResultLimit;
+              const itemCategories = itemCategoryLabelsMap.get(group.item_id) ?? [];
               const expanded = expandedItemId === group.item_id;
               return (
                 <React.Fragment key={group.item_id}>
@@ -380,7 +394,7 @@ export default function ItemResultsPage() {
                       style={styles.tableItemToggle}
                       accessibilityRole="button"
                       accessibilityState={{ expanded }}
-                      accessibilityLabel={`${group.item_name_ml || group.item_name}, ${group.results.length} results`}
+                      accessibilityLabel={`${group.item_name_ml || group.item_name}${itemCategories.length ? `, ${itemCategories.join(', ')}` : ''}, ${group.results.length} results`}
                       onPress={() => setExpandedItemId(expanded ? null : group.item_id)}
                     >
                       {publicOrder !== undefined && (
@@ -398,6 +412,11 @@ export default function ItemResultsPage() {
                         </View>
                       )}
                       <Text style={styles.itemGroupTitle} numberOfLines={1}>{group.item_name_ml || group.item_name}</Text>
+                      {itemCategories.map((categoryLabel) => (
+                        <View key={categoryLabel} style={styles.categoryBadge}>
+                          <Text style={styles.categoryBadgeText}>{categoryLabel}</Text>
+                        </View>
+                      ))}
                       {isBeyondPublicLimit && (
                         <View style={{ backgroundColor: ui.colors.infoSoft, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
                           <Text style={{ color: ui.colors.textMuted, fontFamily: 'Outfit_700Bold', fontSize: 10 }}>Preview Only (&gt;{publicResultLimit})</Text>
@@ -455,6 +474,7 @@ export default function ItemResultsPage() {
             const isAllPublicHidden = itemStats[group.item_id]?.all_hidden === true;
             const publicOrder = publicOrderMap.get(group.item_id);
             const isBeyondPublicLimit = publicResultLimit !== null && publicOrder !== undefined && publicOrder > publicResultLimit;
+            const itemCategories = itemCategoryLabelsMap.get(group.item_id) ?? [];
 
             return (
               <View key={group.item_id} style={styles.itemGroupCard}>
@@ -462,10 +482,10 @@ export default function ItemResultsPage() {
                   style={styles.itemGroupHeader}
                   accessibilityRole="button"
                   accessibilityState={{ expanded: expandedItemId === group.item_id }}
-                  accessibilityLabel={`${group.item_name_ml || group.item_name}, ${group.results.length} results`}
+                  accessibilityLabel={`${group.item_name_ml || group.item_name}${itemCategories.length ? `, ${itemCategories.join(', ')}` : ''}, ${group.results.length} results`}
                   onPress={() => setExpandedItemId(expandedItemId === group.item_id ? null : group.item_id)}
                 >
-                  <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                     {publicOrder !== undefined && (
                       <View style={{
                         backgroundColor: isBeyondPublicLimit ? ui.colors.surfaceMuted : coreColor('#0F766E', 'primary'),
@@ -483,16 +503,21 @@ export default function ItemResultsPage() {
                       </View>
                     )}
                     <Text style={styles.itemGroupTitle} numberOfLines={1}>{group.item_name_ml || group.item_name}</Text>
-                      {isBeyondPublicLimit && (
-                        <View style={[styles.itemTypeBadge, { backgroundColor: ui.colors.infoSoft }]}>
-                          <Text style={[styles.itemTypeBadgeText, { color: ui.colors.textMuted }]}>Preview Only (&gt;{publicResultLimit})</Text>
-                        </View>
-                      )}
-                      {itemDetailsMap.get(group.item_id)?.item_code && (
-                        <View style={[styles.itemTypeBadge, { backgroundColor: coreColor('#f3f4f6', 'surface'), borderColor: coreColor('#e5e7eb', 'border'), borderWidth: 1 }]}>
-                          <Text style={[styles.itemTypeBadgeText, { color: coreColor('#4b5563', 'text') }]}>{itemDetailsMap.get(group.item_id).item_code}</Text>
-                        </View>
-                      )}
+                    {itemCategories.map((categoryLabel) => (
+                      <View key={categoryLabel} style={styles.categoryBadge}>
+                        <Text style={styles.categoryBadgeText}>{categoryLabel}</Text>
+                      </View>
+                    ))}
+                    {isBeyondPublicLimit && (
+                      <View style={[styles.itemTypeBadge, { backgroundColor: ui.colors.infoSoft }]}>
+                        <Text style={[styles.itemTypeBadgeText, { color: ui.colors.textMuted }]}>Preview Only (&gt;{publicResultLimit})</Text>
+                      </View>
+                    )}
+                    {itemDetailsMap.get(group.item_id)?.item_code && (
+                      <View style={[styles.itemTypeBadge, { backgroundColor: coreColor('#f3f4f6', 'surface'), borderColor: coreColor('#e5e7eb', 'border'), borderWidth: 1 }]}>
+                        <Text style={[styles.itemTypeBadgeText, { color: coreColor('#4b5563', 'text') }]}>{itemDetailsMap.get(group.item_id).item_code}</Text>
+                      </View>
+                    )}
                   </View>
                   <Text style={styles.itemGroupCount}>{group.results.length}</Text>
                   <ChevronDown size={15} color={colors.muted} style={{ transform: [{ rotate: expandedItemId === group.item_id ? '180deg' : '0deg' }] }} />
@@ -576,15 +601,11 @@ export default function ItemResultsPage() {
                           <Text style={[styles.itemTypeBadgeText, { color: coreColor('#4b5563', 'text') }]}>{itemDetailsMap.get(previewGroup.item_id).item_code}</Text>
                         </View>
                      )}
-                     {(itemDetailsMap.get(previewGroup.item_id)?.category_codes || []).map((code: string) => {
-                        const cat = festivalCategories.find(c => c.code.toLowerCase() === code.toLowerCase());
-                        const catName = cat ? cat.name : (code.charAt(0).toUpperCase() + code.slice(1));
-                        return (
-                          <View key={code} style={styles.itemTypeBadge}>
-                            <Text style={styles.itemTypeBadgeText}>{catName}</Text>
-                          </View>
-                        );
-                     })}
+                     {(itemCategoryLabelsMap.get(previewGroup.item_id) ?? []).map((categoryLabel) => (
+                        <View key={categoryLabel} style={styles.categoryBadge}>
+                          <Text style={styles.categoryBadgeText}>{categoryLabel}</Text>
+                        </View>
+                     ))}
                    </View>
                    <Text style={styles.previewItemMeta}>{previewGroup.is_group ? 'Group Item' : 'Individual Item'} • {previewGroup.results.length} Results</Text>
                 </View>
@@ -819,6 +840,21 @@ const styles = StyleSheet.create({
     borderColor: coreColor('#E2E8F0', 'border'),
   },
   itemTypeBadgeText: {
+    color: coreColor(colors.navy, 'primaryText'),
+    fontFamily: "Outfit_700Bold",
+    fontSize: 11,
+  },
+  categoryBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: ui.colors.infoSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: coreColor('#BFDBFE', 'border'),
+  },
+  categoryBadgeText: {
     color: coreColor(colors.navy, 'primaryText'),
     fontFamily: "Outfit_700Bold",
     fontSize: 11,

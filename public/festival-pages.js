@@ -503,6 +503,52 @@
     return matched;
   }
 
+  const CATEGORY_LABELS = {
+    SBJ: 'Sub Junior',
+    SUB_JUNIOR: 'Sub Junior',
+    LP: 'Lower Primary',
+    UP: 'Upper Primary',
+    HS: 'High School',
+    HSS: 'Higher Secondary',
+    JR: 'Junior',
+    JNR: 'Junior',
+    JUNIOR: 'Junior',
+    SR: 'Senior',
+    SNR: 'Senior',
+    SENIOR: 'Senior',
+    GN: 'General',
+    GENERAL: 'General',
+    CA: 'Campus',
+    CAMPUS: 'Campus',
+    CG: 'Campus Girls',
+    CGP: 'Campus Girls Parallel',
+  };
+
+  function formatCategoryLabel(code) {
+    const trimmed = String(code || '').trim();
+    if (!trimmed) return '';
+    const upper = trimmed.toUpperCase().replace(/[\s-]+/g, '_');
+    if (CATEGORY_LABELS[upper]) return CATEGORY_LABELS[upper];
+    if (/^[A-Z0-9]{1,4}$/.test(trimmed)) return trimmed;
+    return trimmed
+      .replace(/[_-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+
+  function formatCategoryList(codes) {
+    const seen = new Set();
+    const labels = [];
+    for (const raw of codes || []) {
+      const label = formatCategoryLabel(raw);
+      const key = label.toLowerCase();
+      if (!label || seen.has(key)) continue;
+      seen.add(key);
+      labels.push(label);
+    }
+    return labels.join(' · ') || 'General';
+  }
+
   function openResultPopup(first, sortedResults, matchedPosters) {
     modal.className = 'glass-modal result-modal';
     const card = el('div', 'glass-modal__dialog result-modal__card');
@@ -511,7 +557,7 @@
     const tags = el('div', 'result-modal__tags');
     tags.append(
       el('span', 'glass-tag glass-tag--accent', first.item_code || 'PODIUM'),
-      el('span', 'glass-tag', (first.item_category_codes || []).join(' · ') || 'General'),
+      el('span', 'glass-tag', formatCategoryList(first.item_category_codes)),
     );
     const closeBtn = el('button', 'glass-btn', 'Close');
     closeBtn.type = 'button';
@@ -592,7 +638,7 @@
     for (const r of allResults) {
       for (const c of r.item_category_codes || []) catSet.add(c);
     }
-    const chipList = [['all', 'All Categories'], ...Array.from(catSet).map((c) => [c, c])];
+    const chipList = [['all', 'All Categories'], ...Array.from(catSet).map((c) => [c, formatCategoryLabel(c) || c])];
     renderFilterChips(chipList);
 
     const groups = new Map();
@@ -607,7 +653,8 @@
     let count = 0;
     for (const [, results] of groups.entries()) {
       const first = results[0];
-      if (term && !results.some((r) => [r.item_name, r.item_name_ml, r.item_code, r.participant_name, r.organisation_name]
+      const categoryDisplay = formatCategoryList(first.item_category_codes);
+      if (term && !results.some((r) => [r.item_name, r.item_name_ml, r.item_code, r.participant_name, r.organisation_name, categoryDisplay, ...(r.item_category_codes || [])]
         .some((v) => String(v || '').toLocaleLowerCase().includes(term)))) continue;
 
       const sortedResults = [...results].sort((a, b) => Number(a.rank ?? 999) - Number(b.rank ?? 999));
@@ -629,7 +676,7 @@
       const head = el('div', 'glass-panel__head');
       head.append(
         el('span', 'glass-tag glass-tag--accent', first.item_code || 'PODIUM'),
-        el('span', 'glass-tag', (first.item_category_codes || []).join(' · ') || 'General'),
+        el('span', 'glass-tag', categoryDisplay),
       );
       const heading = first.item_name || first.item_name_ml || 'Competition';
       panel.append(head, el('h2', '', heading));

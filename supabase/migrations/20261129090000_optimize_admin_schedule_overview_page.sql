@@ -77,13 +77,13 @@ BEGIN
 
   IF v_workflow IS NOT NULL AND v_workflow NOT IN (
     'scheduled', 'ongoing', 'completed', 'checkin_pending', 'checkin_done',
-    'codes_pending', 'codes_done', 'marks_pending', 'marks_done', 'published', 'postponed'
+    'codes_pending', 'codes_done', 'marks_pending', 'marks_done', 'published', 'unpublished', 'postponed'
   ) THEN
     RAISE EXCEPTION 'Unsupported schedule workflow filter' USING ERRCODE = '22023';
   END IF;
 
   v_needs_reg_filter := coalesce(v_workflow IN ('checkin_pending', 'checkin_done', 'codes_pending', 'codes_done'), false);
-  v_needs_pub_filter := coalesce(v_workflow IN ('published', 'marks_pending', 'marks_done'), false);
+  v_needs_pub_filter := coalesce(v_workflow IN ('published', 'unpublished', 'marks_pending', 'marks_done'), false);
   v_needs_marks_filter := coalesce(v_workflow IN ('marks_pending', 'marks_done'), false);
   v_is_post_filter := v_needs_reg_filter OR v_needs_pub_filter;
 
@@ -275,6 +275,7 @@ BEGIN
       WHEN 'marks_pending' THEN NOT (coalesce(fm.marks_completed, false) OR coalesce(fp.has_published_result, false))
       WHEN 'marks_done' THEN coalesce(fm.marks_completed, false) OR coalesce(fp.has_published_result, false)
       WHEN 'published' THEN coalesce(fp.has_published_result, false)
+      WHEN 'unpublished' THEN NOT coalesce(fp.has_published_result, false)
       ELSE false
     END
   ),

@@ -604,6 +604,7 @@ export default function ScheduleDashboard() {
     { id: 'marks_pending', name: 'Marks Pending' },
     { id: 'marks_done', name: 'Marks Submitted' },
     { id: 'published', name: 'Published to Admin Leaderboard' },
+    { id: 'unpublished', name: 'Not Published to Admin Leaderboard' },
   ];
 
   const filteredSchedules = isSearchDebouncing ? [] : schedules;

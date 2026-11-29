@@ -116,6 +116,17 @@ test('optimized admin_schedule_overview_page matches 20261119120000 across all 1
       assert.deepEqual(after[key], before[key], `exact output parity for workflow=${key}`);
     }
 
+    // Verify new 'unpublished' filter returns exact complement of 'published'
+    const { rows: unpubRows } = await db.query(
+      `SELECT public.admin_schedule_overview_page('${id(1)}','${id(10)}',NULL,NULL,NULL,NULL,NULL,'unpublished',1,25,'Asia/Kolkata',$1) AS page`,
+      [fixedNow],
+    );
+    const unpubPage = unpubRows[0].page;
+    assert.equal(unpubPage.total_count + after.published.total_count, after.all.total_count);
+    assert.equal(unpubPage.rows.every((row) => row.has_published_result === false), true);
+    const publishedIds = new Set(after.published.rows.map((row) => row.id));
+    assert.equal(unpubPage.rows.some((row) => publishedIds.has(row.id)), false);
+
     // Scale check: add 200 schedules + 2000 registrations + 2000 mark_entries and run marks_pending
     await db.exec('RESET ROLE;');
     await db.exec(`
@@ -148,7 +159,7 @@ test('optimized admin_schedule_overview_page matches 20261119120000 across all 1
     `);
 
     const start = Date.now();
-    for (const wf of ['marks_pending', 'marks_done', 'checkin_pending', 'codes_pending', 'published']) {
+    for (const wf of ['marks_pending', 'marks_done', 'checkin_pending', 'codes_pending', 'published', 'unpublished']) {
       const { rows } = await db.query(
         `SELECT public.admin_schedule_overview_page('${id(1)}','${id(10)}',NULL,NULL,NULL,NULL,NULL,$1,1,25,'Asia/Kolkata',$2) AS page`,
         [wf, fixedNow],
@@ -156,7 +167,7 @@ test('optimized admin_schedule_overview_page matches 20261119120000 across all 1
       assert.ok(rows[0].page.rows.length <= 25);
     }
     const elapsedMs = Date.now() - start;
-    assert.ok(elapsedMs < 3000, `5 workflow filters across 200+ schedules & 2000+ mark_entries took ${elapsedMs}ms`);
+    assert.ok(elapsedMs < 3000, `6 workflow filters across 200+ schedules & 2000+ mark_entries took ${elapsedMs}ms`);
   } finally {
     await db.close();
   }

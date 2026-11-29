@@ -23,6 +23,7 @@ export const useResultVisibility = (
     // Invalidate admin leaderboard and ALL variants of public-leaderboard (prefix match)
     // This covers: public page (no params), unit-rankings (tenant+festival), admin layout
     queryClient.invalidateQueries({ queryKey: ['admin-leaderboard'] });
+    queryClient.invalidateQueries({ queryKey: ['category-trophy-admin-public', tenantId, festivalId] });
     queryClient.invalidateQueries({
       predicate: (query) =>
         Array.isArray(query.queryKey) &&

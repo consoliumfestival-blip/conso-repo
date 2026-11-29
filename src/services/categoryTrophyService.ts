@@ -69,6 +69,15 @@ export const categoryTrophyService = {
     return (data ?? []).map(normalizeStanding);
   },
 
+  async listAdminPublic(tenantId: string, festivalId: string): Promise<CategoryTrophyStanding[]> {
+    const { data, error } = await supabase.rpc('get_admin_public_category_trophy_standings', {
+      p_tenant_id: tenantId,
+      p_festival_id: festivalId,
+    });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(normalizeStanding);
+  },
+
   async getSuperMode(tenantId: string, festivalId: string): Promise<{ enabled: boolean }> {
     const { data, error } = await supabase.rpc('super_get_festival_category_trophy_mode', {
       p_tenant_id: tenantId,

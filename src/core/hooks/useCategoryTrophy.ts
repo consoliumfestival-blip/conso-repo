@@ -26,6 +26,13 @@ export const useAdminCategoryTrophy = (tenantId?: string | null, festivalId?: st
   staleTime: 10_000,
 });
 
+export const useAdminPublicCategoryTrophy = (tenantId?: string | null, festivalId?: string | null, enabled = true) => useQuery({
+  queryKey: ['category-trophy-admin-public', tenantId, festivalId],
+  queryFn: () => categoryTrophyService.listAdminPublic(tenantId!, festivalId!),
+  enabled: enabled && !!tenantId && !!festivalId,
+  staleTime: 0,
+});
+
 export const useSuperCategoryTrophyMode = (tenantId?: string | null, festivalId?: string | null) => {
   const cache = useQueryClient();
   const query = useQuery({
@@ -41,6 +48,7 @@ export const useSuperCategoryTrophyMode = (tenantId?: string | null, festivalId?
       cache.invalidateQueries({ queryKey: ['category-trophy-mode', tenantId, festivalId] });
       cache.invalidateQueries({ queryKey: ['category-trophy-public', tenantId, festivalId] });
       cache.invalidateQueries({ queryKey: ['category-trophy-admin', tenantId, festivalId] });
+      cache.invalidateQueries({ queryKey: ['category-trophy-admin-public', tenantId, festivalId] });
     },
   });
   return { ...query, enabled: query.data?.enabled === true, setMode: mutation };

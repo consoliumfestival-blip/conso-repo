@@ -28,6 +28,7 @@ import { useAuthStore } from '../../../../core/store/authStore';
 import { LeaderboardRow } from '../../../../services/leaderboardService';
 import { LeaderboardSettings } from '../../../../services/leaderboardSettingsService';
 import { CategoryTrophyBoard } from '@/components/leaderboard/CategoryTrophyBoard';
+import { useQueryClient } from '@tanstack/react-query';
 
 const colors = {
   navy: ui.colors.primaryHover,
@@ -82,6 +83,7 @@ const RankBadge = ({ rank }: { rank: number }) => {
 };
 
 export default function UnitRankingsPage() {
+  const queryClient = useQueryClient();
   const { tenant_id } = useAuthStore();
   const { width } = useWindowDimensions();
   const isMobile = width < 760;
@@ -180,7 +182,7 @@ export default function UnitRankingsPage() {
               Published team/unit scores, ordered by total points.
             </Text>
           </View>
-          <TouchableOpacity onPress={() => refetch()} style={styles.secondaryAction}>
+          <TouchableOpacity onPress={() => { refetch(); queryClient.invalidateQueries({ queryKey: ['category-trophy-admin-public', tenant_id, festivalId] }); }} style={styles.secondaryAction}>
             <RefreshCw size={16} color={coreColor(colors.teal, 'primaryText')} />
             {!isMobile && (
               <Text style={styles.secondaryActionText}>
@@ -192,6 +194,7 @@ export default function UnitRankingsPage() {
         {renderTable()}
       </View>
       </View>
+      <CategoryTrophyBoard tenantId={tenant_id} festivalId={festivalId} audience="admin-public" />
       <CategoryTrophyBoard tenantId={tenant_id} festivalId={festivalId} audience="admin" />
     </View>
   );

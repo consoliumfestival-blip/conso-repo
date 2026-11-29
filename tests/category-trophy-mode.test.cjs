@@ -34,6 +34,19 @@ test('backend standings keep hidden published results for admins only while mode
   assert.match(sql, /public\.get_my_tenant_id\(\) is distinct from p_tenant_id/i);
 });
 
+test('admin public standings preserve the public scoring query and restrict access', () => {
+  const source = read('supabase/migrations/20261120154146_category_trophy_backend_visibility.sql');
+  const migrationFiles = fs.readdirSync(path.join(root, 'supabase/migrations')).filter((name) => name.endsWith('_admin_public_category_standings.sql'));
+  assert.equal(migrationFiles.length, 1);
+  const migration = read(path.join('supabase/migrations', migrationFiles[0]));
+  const existing = source.split('as $$\n')[1].split('\n$$;')[0]
+    .replaceAll('(p_public is false or coalesce(r.public_visible, false) is true)', 'coalesce(r.public_visible, false) is true')
+    .replace('    and (p_public is false or fs.public_visible is true)\n', '');
+  assert.ok(migration.includes(existing));
+  assert.match(migration, /get_my_tenant_id\(\) is distinct from p_tenant_id/i);
+  assert.match(migration, /revoke all on function public\.get_admin_public_category_trophy_standings\(uuid, uuid\) from public, anon/i);
+});
+
 test('active item category assignments stay valid while the mode is enabled', () => {
   const sql = read('supabase/migrations/20261120090400_category_trophy_item_category_guard.sql');
   assert.match(sql, /before insert or update of festival_id, category_codes, is_active/i);

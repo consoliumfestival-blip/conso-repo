@@ -1,13 +1,13 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Crown, Trophy } from 'lucide-react-native';
-import { useAdminCategoryTrophy, useCategoryTrophyMode, usePublicCategoryTrophy } from '@/core/hooks/useCategoryTrophy';
+import { useAdminCategoryTrophy, useAdminPublicCategoryTrophy, useCategoryTrophyMode, usePublicCategoryTrophy } from '@/core/hooks/useCategoryTrophy';
 import { usePublicSnapshot } from '@/core/hooks/usePublicSnapshot';
 
 type Props = {
   tenantId?: string | null;
   festivalId?: string | null;
-  audience: 'public' | 'admin';
+  audience: 'public' | 'admin' | 'admin-public';
 };
 
 const colors = {
@@ -26,15 +26,23 @@ export function CategoryTrophyBoard({ tenantId, festivalId, audience }: Props) {
   const mode = useCategoryTrophyMode(tenantId, festivalId, publicRevision);
   const publicRows = usePublicCategoryTrophy(tenantId, festivalId, audience === 'public' && mode.data?.enabled === true && mode.data.public_visible === true, publicRevision);
   const adminRows = useAdminCategoryTrophy(tenantId, festivalId, audience === 'admin' && mode.data?.enabled === true);
-  const loading = mode.isLoading || (audience === 'public' ? publicRows.isLoading : adminRows.isLoading);
-  const error = mode.error || (audience === 'public' ? publicRows.error : adminRows.error);
+  const adminPublicRows = useAdminPublicCategoryTrophy(tenantId, festivalId, audience === 'admin-public' && mode.data?.enabled === true);
+  const selectedRows = audience === 'public' ? publicRows : audience === 'admin-public' ? adminPublicRows : adminRows;
+  const loading = mode.isLoading || selectedRows.isLoading;
+  const error = mode.error || selectedRows.error;
   const groups = useMemo(() => {
-    const rows = audience === 'public' ? publicRows.data ?? [] : adminRows.data ?? [];
+    const rows = selectedRows.data ?? [];
     const map = new Map<string, typeof rows>();
     rows.forEach((row) => map.set(row.category_code, [...(map.get(row.category_code) ?? []), row]));
     return Array.from(map.values()).sort((a, b) => (a[0]?.category_sort_order ?? 0) - (b[0]?.category_sort_order ?? 0));
-  }, [audience, publicRows.data, adminRows.data]);
+  }, [selectedRows.data]);
 
+  if (audience === 'admin-public' && mode.isError) {
+    return <View style={styles.panel}><Text style={styles.title}>Public Category Standings</Text><Text style={styles.error}>Could not load category settings: {mode.error.message}</Text></View>;
+  }
+  if (audience === 'admin-public' && mode.isLoading && tenantId && festivalId) {
+    return <View style={styles.panel}><Text style={styles.title}>Public Category Standings</Text><ActivityIndicator color={colors.primary} /></View>;
+  }
   if (!tenantId || !festivalId || mode.data?.enabled !== true) return null;
   if (audience === 'public' && mode.data.public_visible !== true) return null;
 
@@ -43,8 +51,8 @@ export function CategoryTrophyBoard({ tenantId, festivalId, audience }: Props) {
       <View style={styles.header}>
         <View style={styles.icon}><Trophy size={18} color={colors.primary} /></View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Category Trophies</Text>
-          <Text style={styles.subtitle}>Teams compete inside each category. General is counted only in Overall Champion.</Text>
+          <Text style={styles.title}>{audience === 'admin-public' ? 'Public Category Standings' : 'Category Trophies'}</Text>
+          <Text style={styles.subtitle}>{audience === 'admin-public' ? 'Based on publicly published results. General is counted only in Overall Champion.' : 'Teams compete inside each category. General is counted only in Overall Champion.'}</Text>
         </View>
       </View>
       {loading ? <View style={styles.loading}><ActivityIndicator color={colors.primary} /><Text style={styles.muted}>Loading category standings…</Text></View>

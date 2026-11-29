@@ -1,8 +1,9 @@
 import { coreColor, coreAlpha } from '@/constants/coreTheme';
-import { ui } from "@/constants/designSystem";
-import React, { useState } from 'react';
+import { ui } from '@/constants/designSystem';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -13,22 +14,43 @@ import {
   View,
 } from 'react-native';
 import {
+  CheckCircle2,
   ChevronDown,
+  Columns2,
   Copy,
+  Eye,
+  Layers,
+  ListChecks,
+  Maximize2,
   RefreshCw,
   RotateCcw,
-  Rocket,
+  Save,
   ShieldCheck,
+  Trophy,
 } from 'lucide-react-native';
 import { useAdminLeaderboard } from '../../../../core/hooks/useAdminLeaderboard';
 import { useLeaderboardPreview } from '../../../../core/hooks/useLeaderboard';
 import { useFestival } from '../../../../core/hooks/useFestival';
+import { useFestivalCategories } from '../../../../core/hooks/useFestivalCategories';
 import {
   useGetLeaderboardSettings,
   useUpdateLeaderboardSettings,
 } from '../../../../core/hooks/useLeaderboardSettings';
+import { useResultVisibility } from '../../../../core/hooks/useResultVisibility';
 import { useAuthStore } from '../../../../core/store/authStore';
-import { LeaderboardSettings } from '../../../../services/leaderboardSettingsService';
+import {
+  buildLeaderboardSettingsPayload,
+  buildSavedSettingsFingerprint,
+  computeDraftPreviewAnalytics,
+  createDraftFromSettings,
+  getChangedSettingLabels,
+  isPresetItemLimit,
+  LeaderboardControlsDraft,
+  normalizeSavedLeaderboardSettings,
+  parsePositiveInt,
+  PRESET_ITEM_LIMITS,
+  validateLeaderboardDraft,
+} from '../../../../core/utils/leaderboardControlsDraft';
 
 const colors = {
   navy: ui.colors.primaryHover,
@@ -44,12 +66,7 @@ const colors = {
   soft: ui.colors.infoSoft,
 };
 
-const parsePositiveInt = (value: string): number | null => {
-  const trimmed = value.trim();
-  if (!/^[0-9]+$/.test(trimmed)) return null;
-  const n = Number(trimmed);
-  return Number.isSafeInteger(n) && n > 0 ? n : null;
-};
+const formatNumber = (value: number) => new Intl.NumberFormat('en-IN').format(value);
 
 const formatDateTime = (value: string | null) => {
   if (!value) return 'Awaiting first publish';
@@ -61,65 +78,190 @@ const formatDateTime = (value: string | null) => {
   }).format(new Date(value));
 };
 
+type PreviewSourceMode = 'draft' | 'live';
+type PreviewSectionTab = 'all' | 'categories' | 'units' | 'items';
+
 export default function LeaderboardControlsPage() {
   const { tenant_id } = useAuthStore();
   const { width } = useWindowDimensions();
-  const isDesktop = width >= 1180;
+  const isWideSplitCapable = width >= 1320;
+  const isDesktopControlsGrid = width >= 920;
+  const isMobile = width < 720;
 
-  // Load active festival ID
-  const { useActiveFestival } = useFestival();
+  // Load active festival, items, categories, and admin results for rich draft preview
+  const { useActiveFestival, useItems } = useFestival();
   const activeFestivalQuery = useActiveFestival();
   const { data: activeFestival } = activeFestivalQuery;
   const festivalId = activeFestival?.id;
 
-  // Load database settings
+  const { data: festivalItems = [] } = useItems(festivalId);
+  const { data: festivalCategories = [] } = useFestivalCategories(festivalId, true);
+  const { results: festivalResults = [] } = useResultVisibility(
+    festivalId ? tenant_id : null,
+    festivalId,
+  );
+
+  // Load saved public database settings
   const settingsQuery = useGetLeaderboardSettings(festivalId);
   const { data: settings } = settingsQuery;
   const canEditSettings = Boolean(
-    tenant_id && festivalId && !activeFestivalQuery.isLoading && !activeFestivalQuery.isError &&
-    !settingsQuery.isLoading && !settingsQuery.isError,
+    tenant_id &&
+      festivalId &&
+      !activeFestivalQuery.isLoading &&
+      !activeFestivalQuery.isError &&
+      !settingsQuery.isLoading &&
+      !settingsQuery.isError,
   );
   const updateSettingsMutation = useUpdateLeaderboardSettings(tenant_id ?? '', festivalId ?? '');
 
-  // Local settings states (Applied on clicking "Apply Settings")
-  const [isPublicVisible, setIsPublicVisible] = useState(false);
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
-  const [autoRefreshInterval, setAutoRefreshInterval] = useState(300);
-  const [showRankMovement, setShowRankMovement] = useState(true);
-  const [showTimestamps, setShowTimestamps] = useState(true);
-  const [showGradeSummary, setShowGradeSummary] = useState(true);
-  const [isFrozen, setIsFrozen] = useState(false);
-  const [previewVisibility, setPreviewVisibility] = useState('draft');
-  const [posterEnabled, setPosterEnabled] = useState(true);
-  const [certificateEnabled, setCertificateEnabled] = useState(false);
-  const [posterTopCount, setPosterTopCount] = useState(3);
-  const [showIndividualRankings, setShowIndividualRankings] = useState(true);
-  const [showCompetitionPointsGrades, setShowCompetitionPointsGrades] = useState(true);
-  const [teamPointStatus, setTeamPointStatus] = useState<string>('');
-  const [publicFestivalName, setPublicFestivalName] = useState<string>('');
+  // Local draft state — NEVER persisted to public until Save Settings is clicked
+  const [draft, setDraft] = useState<LeaderboardControlsDraft>(() => createDraftFromSettings(null));
+  const [isHydrated, setIsHydrated] = useState(false);
   const [publicLinkCopied, setPublicLinkCopied] = useState(false);
-  const [rankingMode, setRankingMode] = useState<string>('ALL');
-  const [itemLimit, setItemLimit] = useState<string>('');
-  const [limitPublicResults, setLimitPublicResults] = useState<boolean>(false);
+  const [saveNotice, setSaveNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [previewSource, setPreviewSource] = useState<PreviewSourceMode>('draft');
+  const [previewTab, setPreviewTab] = useState<PreviewSectionTab>('all');
+  const [expandPreviewFullWidth, setExpandPreviewFullWidth] = useState(false);
 
-  const { data: publicPreview, isFetching: isPreviewFetching, isError: isPreviewError } = useLeaderboardPreview(
-    tenant_id, 
-    festivalId, 
-    rankingMode, 
-    parsePositiveInt(itemLimit),
+  const patchDraft = (updates: Partial<LeaderboardControlsDraft>) => {
+    setDraft((prev) => ({ ...prev, ...updates }));
+    setSaveNotice(null);
+    setPreviewSource('draft');
+  };
+
+  const savedCanonical = useMemo(
+    () => normalizeSavedLeaderboardSettings(settings ?? null),
+    [settings],
+  );
+  const changedLabels = useMemo(
+    () => (isHydrated ? getChangedSettingLabels(draft, settings ?? null) : []),
+    [draft, isHydrated, settings],
+  );
+  const validationError = useMemo(() => validateLeaderboardDraft(draft), [draft]);
+  const hasUnsavedChanges = changedLabels.length > 0;
+
+  const dirtyRef = useRef(false);
+  dirtyRef.current = hasUnsavedChanges;
+  const lastHydratedFingerprintRef = useRef<string | null>(null);
+  const lastHydratedFestivalRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!festivalId || !settingsQuery.isSuccess) return;
+    const fingerprint = buildSavedSettingsFingerprint(festivalId, settings ?? null);
+    const festivalChanged = lastHydratedFestivalRef.current !== festivalId;
+    const savedChangedWhileClean =
+      lastHydratedFingerprintRef.current !== fingerprint && !dirtyRef.current;
+
+    if (festivalChanged || savedChangedWhileClean) {
+      setDraft(createDraftFromSettings(settings ?? null));
+      lastHydratedFestivalRef.current = festivalId;
+      lastHydratedFingerprintRef.current = fingerprint;
+      setIsHydrated(true);
+      if (festivalChanged) setSaveNotice(null);
+    }
+  }, [festivalId, settings, settingsQuery.isSuccess]);
+
+  // Warn before accidental browser tab close/reload when draft has unsaved toggles
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !hasUnsavedChanges) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  // Read-only preview queries (Draft vs Saved Live — deduplicated by React Query when equal)
+  const draftParsedLimit = draft.rankingMode === 'LIMITED' ? parsePositiveInt(draft.itemLimit) : null;
+  const draftPreviewReady =
+    Boolean(tenant_id && festivalId && settingsQuery.isSuccess) &&
+    (draft.rankingMode !== 'LIMITED' || draftParsedLimit !== null);
+
+  const draftPreviewQuery = useLeaderboardPreview(
+    tenant_id,
+    festivalId,
+    draft.rankingMode,
+    draftParsedLimit,
+    draftPreviewReady,
+  );
+
+  const livePreviewQuery = useLeaderboardPreview(
+    tenant_id,
+    festivalId,
+    savedCanonical.ranking_mode,
+    savedCanonical.item_limit,
     Boolean(tenant_id && festivalId && settingsQuery.isSuccess),
   );
 
+  const activePreviewMode: 'ALL' | 'LIMITED' =
+    previewSource === 'draft' ? draft.rankingMode : savedCanonical.ranking_mode;
+  const activePreviewLimit: number | null =
+    previewSource === 'draft' ? draftParsedLimit : savedCanonical.item_limit;
+
+  const previewAnalytics = useMemo(
+    () =>
+      computeDraftPreviewAnalytics({
+        results: festivalResults,
+        items: festivalItems,
+        categories: festivalCategories,
+        rankingMode: activePreviewMode,
+        itemLimit: activePreviewLimit,
+        generalCategoryEnabled: activeFestival?.general_category_enabled !== false,
+      }),
+    [
+      activeFestival?.general_category_enabled,
+      activePreviewLimit,
+      activePreviewMode,
+      festivalCategories,
+      festivalItems,
+      festivalResults,
+    ],
+  );
+
+  const activePreviewQuery = previewSource === 'draft' ? draftPreviewQuery : livePreviewQuery;
+  const previewRows = useMemo(() => {
+    if (previewSource === 'draft' && draft.rankingMode === 'LIMITED' && draftParsedLimit === null) {
+      return [];
+    }
+    return activePreviewQuery.data ?? [];
+  }, [activePreviewQuery.data, draft.rankingMode, draftParsedLimit, previewSource]);
+
+  const livePointsByOrg = useMemo(() => {
+    const map = new Map<string, { rank: number; points: number }>();
+    (livePreviewQuery.data ?? []).forEach((row, index) => {
+      if (row.organisation_id) {
+        map.set(row.organisation_id, { rank: index + 1, points: row.total_points });
+      }
+    });
+    return map;
+  }, [livePreviewQuery.data]);
+
+  const previewTotalPoints = useMemo(
+    () => previewRows.reduce((sum, row) => sum + (row.total_points || 0), 0),
+    [previewRows],
+  );
+  const liveTotalPoints = useMemo(
+    () => (livePreviewQuery.data ?? []).reduce((sum, row) => sum + (row.total_points || 0), 0),
+    [livePreviewQuery.data],
+  );
+  const pointsDeltaVsLive = previewTotalPoints - liveTotalPoints;
+  const activeCategoriesWithItems = useMemo(
+    () => previewAnalytics.categories.filter((cat) => cat.includedItems > 0).length,
+    [previewAnalytics.categories],
+  );
+
   const DEFAULT_CONSOULIUM_TENANT_ID = '45a0c1a0-bda0-4806-8477-f3fd3d6dfbbe';
-  const publicLeaderboardUrl = tenant_id && typeof window !== 'undefined'
-    ? (tenant_id === DEFAULT_CONSOULIUM_TENANT_ID
-      ? window.location.origin + '/consoulium'
-      : window.location.origin + '/leaderboard?tenant_id=' + tenant_id)
-    : '';
+  const publicLeaderboardUrl =
+    tenant_id && typeof window !== 'undefined'
+      ? tenant_id === DEFAULT_CONSOULIUM_TENANT_ID
+        ? window.location.origin + '/consoulium'
+        : window.location.origin + '/leaderboard?tenant_id=' + tenant_id
+      : '';
 
   const handleCopyPublicLink = async () => {
     if (!publicLeaderboardUrl || typeof navigator === 'undefined' || !navigator.clipboard) {
-      alert('Tenant-specific public link is not available yet.');
+      setSaveNotice({ tone: 'error', text: 'Tenant-specific public link is not available yet.' });
       return;
     }
     try {
@@ -127,121 +269,192 @@ export default function LeaderboardControlsPage() {
       setPublicLinkCopied(true);
       setTimeout(() => setPublicLinkCopied(false), 1800);
     } catch {
-      alert('Could not copy the public link.');
+      setSaveNotice({ tone: 'error', text: 'Could not copy the public link.' });
     }
   };
 
-  const hydrate = (saved: LeaderboardSettings | null) => {
-    if (saved) {
-      setIsPublicVisible(saved.is_public_visible);
-      setAutoRefreshEnabled(saved.auto_refresh_enabled);
-      setAutoRefreshInterval(saved.auto_refresh_interval);
-      setShowRankMovement(saved.show_rank_movement);
-      setShowTimestamps(saved.show_timestamps);
-      setShowGradeSummary(saved.show_grade_summary);
-      setIsFrozen(saved.is_frozen);
-      setPreviewVisibility(saved.preview_visibility || 'draft');
-      setPosterEnabled(saved.poster_enabled);
-      setCertificateEnabled(saved.certificate_enabled);
-      setPosterTopCount(saved.poster_top_count || 3);
-      setShowIndividualRankings(saved.show_individual_rankings ?? true);
-      setShowCompetitionPointsGrades(saved.show_competition_points_grades ?? true);
-      setTeamPointStatus(saved.team_point_status || '');
-      setPublicFestivalName(saved.public_festival_name ?? activeFestival?.custom_name ?? '');
-      setRankingMode(saved.ranking_mode || 'ALL');
-      setItemLimit(saved.item_limit ? saved.item_limit.toString() : '');
-      setLimitPublicResults(saved.limit_public_results ?? false);
-    } else {
-      setIsPublicVisible(false); setAutoRefreshEnabled(false); setAutoRefreshInterval(300);
-      setShowRankMovement(true); setShowTimestamps(true); setShowGradeSummary(true);
-      setIsFrozen(false); setPreviewVisibility('draft'); setPosterEnabled(true);
-      setCertificateEnabled(false); setPosterTopCount(3); setShowIndividualRankings(true);
-      setShowCompetitionPointsGrades(true); setTeamPointStatus('');
-      setPublicFestivalName(activeFestival?.custom_name ?? ''); setRankingMode('ALL');
-      setItemLimit(''); setLimitPublicResults(false);
-    }
+  const handleDiscardDraft = () => {
+    setDraft(createDraftFromSettings(settings ?? null));
+    setSaveNotice(null);
   };
 
-  const buildSettingsPayload = (): Partial<LeaderboardSettings> => ({
-    is_public_visible: isPublicVisible, auto_refresh_enabled: autoRefreshEnabled,
-    auto_refresh_interval: autoRefreshInterval, show_rank_movement: showRankMovement,
-    show_timestamps: showTimestamps, show_grade_summary: showGradeSummary,
-    is_frozen: isFrozen, preview_visibility: previewVisibility, poster_enabled: posterEnabled,
-    certificate_enabled: certificateEnabled, poster_top_count: posterTopCount,
-    show_individual_rankings: showIndividualRankings,
-    show_competition_points_grades: showCompetitionPointsGrades,
-    team_point_status: teamPointStatus.trim() || null,
-    public_festival_name: settings?.public_festival_name == null && publicFestivalName.trim() === (activeFestival?.custom_name ?? '').trim() ? null : publicFestivalName.trim() || null,
-    ranking_mode: rankingMode, item_limit: rankingMode === 'LIMITED' ? parsePositiveInt(itemLimit) : null,
-    limit_public_results: limitPublicResults,
-  });
-
-  const normalized = (saved: LeaderboardSettings | null) => ({
-    is_public_visible: saved?.is_public_visible ?? false,
-    auto_refresh_enabled: saved?.auto_refresh_enabled ?? false,
-    auto_refresh_interval: saved?.auto_refresh_interval ?? 300,
-    show_rank_movement: saved?.show_rank_movement ?? true,
-    show_timestamps: saved?.show_timestamps ?? true,
-    show_grade_summary: saved?.show_grade_summary ?? true,
-    is_frozen: saved?.is_frozen ?? false, preview_visibility: saved?.preview_visibility || 'draft',
-    poster_enabled: saved?.poster_enabled ?? true, certificate_enabled: saved?.certificate_enabled ?? false,
-    poster_top_count: saved?.poster_top_count || 3,
-    show_individual_rankings: saved?.show_individual_rankings ?? true,
-    show_competition_points_grades: saved?.show_competition_points_grades ?? true,
-    team_point_status: saved?.team_point_status?.trim() || null,
-    public_festival_name: (saved?.public_festival_name ?? activeFestival?.custom_name ?? '').trim() || null,
-    ranking_mode: saved?.ranking_mode || 'ALL',
-    item_limit: (saved?.ranking_mode || 'ALL') === 'LIMITED' ? saved?.item_limit ?? null : null,
-    limit_public_results: saved?.limit_public_results ?? false,
-  });
-  const [baseline, setBaseline] = useState<ReturnType<typeof normalized> | null>(null);
-  const draft = { ...buildSettingsPayload(), public_festival_name: publicFestivalName.trim() || activeFestival?.custom_name?.trim() || null };
-  const invalidLimit = rankingMode === 'LIMITED' && parsePositiveInt(itemLimit) === null;
-  const hasUnsavedChanges = baseline !== null && (invalidLimit || JSON.stringify(draft) !== JSON.stringify(baseline));
-  const dirtyRef = React.useRef(false);
-  dirtyRef.current = hasUnsavedChanges;
-  const hydratedFestivalRef = React.useRef<string | undefined>(undefined);
-  React.useEffect(() => {
-    if (!festivalId || !settingsQuery.isSuccess) return;
-    if (hydratedFestivalRef.current !== festivalId || !dirtyRef.current) {
-      hydrate(settings ?? null);
-      setBaseline(normalized(settings ?? null));
-      hydratedFestivalRef.current = festivalId;
-    }
-  // Hydrate only when the saved settings or festival changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [festivalId, settings, settingsQuery.isSuccess, activeFestival?.custom_name, hasUnsavedChanges]);
-
-  const handleApplySettings = async () => {
-    if (!canEditSettings || hydratedFestivalRef.current !== festivalId || updateSettingsMutation.isPending || !hasUnsavedChanges) return;
-    if (invalidLimit) {
-      alert('Enter a positive whole number for the item limit.');
+  // Single authoritative Save Gate — the ONLY path that writes to public leaderboard settings
+  const handleSaveToPublic = async () => {
+    if (
+      !canEditSettings ||
+      !isHydrated ||
+      lastHydratedFestivalRef.current !== festivalId ||
+      updateSettingsMutation.isPending ||
+      !hasUnsavedChanges
+    ) {
       return;
     }
+    const errorMsg = validateLeaderboardDraft(draft);
+    if (errorMsg) {
+      setSaveNotice({ tone: 'error', text: errorMsg });
+      return;
+    }
+    setSaveNotice(null);
     try {
-      const saved = await updateSettingsMutation.mutateAsync(buildSettingsPayload());
-      hydrate(saved);
-      setBaseline(normalized(saved));
-      alert('Settings saved successfully!');
+      const payload = buildLeaderboardSettingsPayload(draft);
+      const saved = await updateSettingsMutation.mutateAsync(payload);
+      const nextDraft = createDraftFromSettings(saved);
+      setDraft(nextDraft);
+      lastHydratedFingerprintRef.current = buildSavedSettingsFingerprint(festivalId, saved);
+      setSaveNotice({
+        tone: 'success',
+        text: 'Settings saved! Public leaderboard configuration is now updated.',
+      });
     } catch (err: any) {
-      alert('Error updating settings: ' + err.message);
+      setSaveNotice({
+        tone: 'error',
+        text: 'Error saving settings: ' + (err?.message || 'Unknown error'),
+      });
     }
   };
 
-  const { data = [], isRefetching, refetch } = useAdminLeaderboard(festivalId ? tenant_id : null, festivalId);
+  const { data: adminBoardRows = [], isRefetching, refetch } = useAdminLeaderboard(
+    festivalId ? tenant_id : null,
+    festivalId,
+  );
 
-  const latestUpdate = data.reduce<string | null>((latest, row) => {
+  const latestUpdate = adminBoardRows.reduce<string | null>((latest, row) => {
     if (!row.latest_published_at) return latest;
-    if (!latest || new Date(row.latest_published_at) > new Date(latest)) return row.latest_published_at;
+    if (!latest || new Date(row.latest_published_at) > new Date(latest)) {
+      return row.latest_published_at;
+    }
     return latest;
   }, null);
 
+  // Effective config currently being inspected inside the Preview panel
+  const effectivePreviewConfig = useMemo(() => {
+    if (previewSource === 'live') {
+      return {
+        isPublicVisible: savedCanonical.is_public_visible,
+        showIndividualRankings: savedCanonical.show_individual_rankings,
+        showCompetitionPointsGrades: savedCanonical.show_competition_points_grades,
+        showGradeSummary: savedCanonical.show_grade_summary,
+        showTimestamps: savedCanonical.show_timestamps,
+        isFrozen: savedCanonical.is_frozen,
+        posterEnabled: savedCanonical.poster_enabled,
+        posterTopCount: savedCanonical.poster_top_count,
+        certificateEnabled: savedCanonical.certificate_enabled,
+        limitPublicResults: savedCanonical.limit_public_results,
+        festivalName:
+          savedCanonical.public_festival_name || activeFestival?.custom_name?.trim() || 'Festival',
+        teamPointStatus: savedCanonical.team_point_status,
+        rankingMode: savedCanonical.ranking_mode,
+        itemLimit: savedCanonical.item_limit,
+      };
+    }
+    return {
+      isPublicVisible: draft.isPublicVisible,
+      showIndividualRankings: draft.showIndividualRankings,
+      showCompetitionPointsGrades: draft.showCompetitionPointsGrades,
+      showGradeSummary: draft.showGradeSummary,
+      showTimestamps: draft.showTimestamps,
+      isFrozen: draft.isFrozen,
+      posterEnabled: draft.posterEnabled,
+      posterTopCount: draft.posterTopCount,
+      certificateEnabled: draft.certificateEnabled,
+      limitPublicResults: draft.limitPublicResults,
+      festivalName:
+        draft.publicFestivalName.trim() || activeFestival?.custom_name?.trim() || 'Festival',
+      teamPointStatus: draft.teamPointStatus.trim() || null,
+      rankingMode: draft.rankingMode,
+      itemLimit: draftParsedLimit,
+    };
+  }, [activeFestival?.custom_name, draft, draftParsedLimit, previewSource, savedCanonical]);
+
+  const useSideBySide = isWideSplitCapable && !expandPreviewFullWidth;
+  const isCustomLimitSelected =
+    draft.rankingMode === 'LIMITED' &&
+    (draft.limitSelectionMode === 'custom' ||
+      (Boolean(draft.itemLimit) && !isPresetItemLimit(draft.itemLimit)));
+
   return (
     <>
-      <View style={[styles.workbench, isDesktop ? styles.workbenchDesktop : styles.workbenchStacked]}>
-        <View style={[styles.controlPanel, isDesktop ? styles.settingsPanelDesktop : styles.panelStacked]}>
-          <Text style={styles.controlTitle}>Leaderboard Control</Text>
-          <Text style={styles.controlSub}>Manage live ranking publication behavior.</Text>
+      {/* Top Draft vs Public Guard Banner */}
+      <View
+        style={[
+          styles.guardStrip,
+          hasUnsavedChanges ? styles.guardStripDirty : styles.guardStripClean,
+        ]}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={styles.guardTitle}>
+            {hasUnsavedChanges
+              ? `Draft Mode · ${changedLabels.length} Unsaved Change${changedLabels.length === 1 ? '' : 's'} (Not Public Yet)`
+              : 'Synced · All Controls Match Saved Public Settings'}
+          </Text>
+          <Text style={styles.guardSub}>
+            {hasUnsavedChanges
+              ? `Changed in draft: ${changedLabels.join(', ')}. Toggling options updates Preview (Draft) only — click Save Settings at the bottom to publish.`
+              : `Public status: ${savedCanonical.is_public_visible ? 'Live on Public Page' : 'Paused (Hidden from Public)'}. Toggle any control below to preview in Draft before saving.`}
+          </Text>
+        </View>
+        <View style={styles.guardPills}>
+          <View
+            style={[
+              styles.statusBadge,
+              savedCanonical.is_public_visible ? styles.statusBadgeLive : styles.statusBadgePaused,
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusBadgeText,
+                {
+                  color: savedCanonical.is_public_visible
+                    ? coreColor('#15803D', 'success')
+                    : ui.colors.textMuted,
+                },
+              ]}
+            >
+              Public: {savedCanonical.is_public_visible ? 'LIVE' : 'PAUSED'}
+            </Text>
+          </View>
+          {isWideSplitCapable && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={
+                expandPreviewFullWidth
+                  ? 'Switch to split workbench view'
+                  : 'Expand Draft Preview to full width'
+              }
+              onPress={() => setExpandPreviewFullWidth((prev) => !prev)}
+              style={styles.layoutToggleBtn}
+            >
+              {expandPreviewFullWidth ? (
+                <Columns2 size={14} color={coreColor(colors.teal, 'primaryText')} />
+              ) : (
+                <Maximize2 size={14} color={coreColor(colors.teal, 'primaryText')} />
+              )}
+              <Text style={styles.layoutToggleText}>
+                {expandPreviewFullWidth ? 'Split View' : 'Full-Width Preview'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      <View
+        style={[
+          styles.workbench,
+          useSideBySide ? styles.workbenchDesktop : styles.workbenchStacked,
+        ]}
+      >
+        {/* LEFT / TOP PANEL: LEADERBOARD CONTROLS (DRAFT ONLY UNTIL SAVE) */}
+        <View
+          style={[
+            styles.controlPanel,
+            useSideBySide ? styles.settingsPanelDesktop : styles.panelStacked,
+          ]}
+        >
+          <Text style={styles.controlTitle}>Leaderboard Controls</Text>
+          <Text style={styles.controlSub}>
+            Configure public visibility and display rules in Draft. Nothing is sent to the public
+            page until you click Save Settings below.
+          </Text>
 
           {!canEditSettings && (
             <View style={styles.loadNotice}>
@@ -249,7 +462,7 @@ export default function LeaderboardControlsPage() {
                 <ActivityIndicator size="small" color={coreColor(colors.teal, 'primaryText')} />
               ) : null}
               <Text style={styles.loadNoticeText}>
-            {activeFestivalQuery.isError
+                {activeFestivalQuery.isError
                   ? 'Could not load the active festival. Retry before changing settings.'
                   : settingsQuery.isError
                     ? 'Could not load saved settings. Editing is paused to avoid overwriting them with defaults.'
@@ -261,7 +474,11 @@ export default function LeaderboardControlsPage() {
               </Text>
               {(activeFestivalQuery.isError || settingsQuery.isError) && (
                 <TouchableOpacity
-                  onPress={() => activeFestivalQuery.isError ? activeFestivalQuery.refetch() : settingsQuery.refetch()}
+                  onPress={() =>
+                    activeFestivalQuery.isError
+                      ? activeFestivalQuery.refetch()
+                      : settingsQuery.refetch()
+                  }
                   style={styles.retryAction}
                 >
                   <Text style={styles.retryActionText}>Retry</Text>
@@ -272,387 +489,1241 @@ export default function LeaderboardControlsPage() {
 
           <View
             pointerEvents={canEditSettings && !updateSettingsMutation.isPending ? 'auto' : 'none'}
-            style={!canEditSettings || updateSettingsMutation.isPending ? styles.settingsDisabled : undefined}
+            style={
+              !canEditSettings || updateSettingsMutation.isPending
+                ? styles.settingsDisabled
+                : undefined
+            }
           >
-          <View style={[styles.controlList, isDesktop && styles.controlListDesktop]}>
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Public Visibility</Text>
-                <Text style={styles.controlHint}>Show leaderboard to the public</Text>
-              </View>
-              <Switch
-                value={isPublicVisible}
-                onValueChange={setIsPublicVisible}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                thumbColor={isPublicVisible ? colors.teal : ui.colors.surface}
-              />
-            </View>
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Individual Rankings</Text>
-                <Text style={styles.controlHint}>Show individual rankings on the public leaderboard</Text>
-              </View>
-              <Switch
-                value={showIndividualRankings}
-                onValueChange={setShowIndividualRankings}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#BAE6FD', 'primarySoft') }}
-                thumbColor={showIndividualRankings ? colors.cyan : ui.colors.surface}
-              />
-            </View>
-
-            <View style={[styles.controlRow, styles.controlRowFull, { flexDirection: 'column', alignItems: 'stretch' }]}>
-              <Text style={styles.controlLabel}>Tenant Public Leaderboard Link</Text>
-              <Text style={styles.controlHint}>Use this link so the public board always opens this tenant&apos;s festival and never another tenant&apos;s data.</Text>
-              <View style={styles.publicLinkRow}>
-                <Text numberOfLines={1} style={styles.publicLinkText}>
-                  {publicLeaderboardUrl || 'Create or select a tenant first'}
-                </Text>
-                <TouchableOpacity
-                  onPress={handleCopyPublicLink}
-                  disabled={!publicLeaderboardUrl}
-                  style={[styles.copyLinkAction, !publicLeaderboardUrl && { opacity: 0.5 }]}
-                  accessibilityLabel="Copy tenant public leaderboard link"
-                >
-                  <Copy size={16} color={coreColor(colors.teal, 'primaryText')} />
-                  <Text style={styles.copyLinkText}>{publicLinkCopied ? 'Copied' : 'Copy'}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf, { flexDirection: 'column', alignItems: 'stretch' }]}>
-              <View style={{ marginBottom: 8 }}>
-                <Text style={styles.controlLabel}>Public Festival Name</Text>
-                <Text style={styles.controlHint}>Name shown on the public leaderboard (leave empty to use the active festival name)</Text>
-              </View>
-              <TextInput
-                value={publicFestivalName}
-                onChangeText={setPublicFestivalName}
-                placeholder={activeFestival?.custom_name || 'e.g. Festival 2026'}
-                style={styles.textInput}
-                placeholderTextColor={colors.muted}
-                editable={!updateSettingsMutation.isPending}
-                maxLength={120}
-              />
-            </View>
-
-            <View style={[styles.controlRow, styles.controlRowFull, { flexDirection: 'column', alignItems: 'stretch' }, isDesktop && styles.rankingRulesDesktop]}>
-              <View style={isDesktop && styles.rankingRulesHeader}>
-                <Text style={styles.controlLabel}>Unit Ranking Publish Logic</Text>
-                <Text style={styles.controlHint}>Limit how many published items are included in the unit ranking</Text>
-              </View>
-              
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => { setRankingMode('ALL'); setItemLimit(''); }}
-                style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'ALL' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
-              >
-                <Text style={styles.dropdownValue}>All Completed Items</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => { setRankingMode('LIMITED'); setItemLimit('5'); }}
-                style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '5' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
-              >
-                <Text style={styles.dropdownValue}>First 5 Completed Items</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => { setRankingMode('LIMITED'); setItemLimit('10'); }}
-                style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '10' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
-              >
-                <Text style={styles.dropdownValue}>First 10 Completed Items</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => { setRankingMode('LIMITED'); setItemLimit('15'); }}
-                style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '15' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
-              >
-                <Text style={styles.dropdownValue}>First 15 Completed Items</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => { setRankingMode('LIMITED'); setItemLimit('20'); }}
-                style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '20' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
-              >
-                <Text style={styles.dropdownValue}>First 20 Completed Items</Text>
-              </TouchableOpacity>
-
-              <View style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && !['5','10','15','20'].includes(itemLimit) && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}>
-                <Text style={[styles.dropdownValue, { flex: 1 }]}>Custom Number</Text>
-                <TextInput
-                  style={[styles.textInput, { height: 32, paddingVertical: 0, width: 80, textAlign: 'center' }]}
-                  placeholder="e.g. 12"
-                  editable={canEditSettings && !updateSettingsMutation.isPending}
-                  keyboardType="numeric"
-                  value={rankingMode === 'LIMITED' && !['5','10','15','20'].includes(itemLimit) ? itemLimit : ''}
-                  onFocus={() => {
-                    setRankingMode('LIMITED');
-                    if (['5','10','15','20'].includes(itemLimit)) setItemLimit('');
+            <View style={[styles.controlList, isDesktopControlsGrid && styles.controlListDesktop]}>
+              {/* 1. Public Visibility */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Public Visibility</Text>
+                  <Text style={styles.controlHint}>Show leaderboard &amp; results to the public</Text>
+                </View>
+                <Switch
+                  value={draft.isPublicVisible}
+                  onValueChange={(value) => patchDraft({ isPublicVisible: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#99F6E4', 'primarySoft'),
                   }}
-                  onChangeText={setItemLimit}
+                  thumbColor={draft.isPublicVisible ? colors.teal : ui.colors.surface}
                 />
               </View>
 
-              <View style={[styles.rankingLimitSyncRow, limitPublicResults && styles.rankingLimitSyncRowActive]}>
+              {/* 2. Individual Rankings */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.controlLabel}>Apply Limit to Public Results &amp; Posters</Text>
+                  <Text style={styles.controlLabel}>Individual Rankings</Text>
                   <Text style={styles.controlHint}>
-                    {rankingMode === 'LIMITED' && itemLimit && parseInt(itemLimit, 10) > 0
-                      ? (limitPublicResults
-                        ? `Active: Public results, profiles & posters only show the first ${parseInt(itemLimit, 10)} leaderboard items. Admin Live Points Preview still includes all published items.`
-                        : `Off: Only unit standings are capped at ${parseInt(itemLimit, 10)} items; public results still show all published items.`)
-                      : 'Select a preset or Custom Number above to cap public results alongside the leaderboard.'}
+                    Show individual rankings on the public leaderboard
                   </Text>
                 </View>
                 <Switch
-                  value={limitPublicResults}
-                  onValueChange={setLimitPublicResults}
+                  value={draft.showIndividualRankings}
+                  onValueChange={(value) => patchDraft({ showIndividualRankings: value })}
                   disabled={updateSettingsMutation.isPending}
-                  trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                  thumbColor={limitPublicResults ? colors.teal : ui.colors.surface}
-                  accessibilityLabel="Apply unit ranking item limit to public results and posters"
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#BAE6FD', 'primarySoft'),
+                  }}
+                  thumbColor={draft.showIndividualRankings ? colors.cyan : ui.colors.surface}
                 />
               </View>
-            </View>
 
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf, { flexDirection: 'column', alignItems: 'stretch' }]}>
-              <View style={{ marginBottom: 8 }}>
-                <Text style={styles.controlLabel}>Official Team Point Status</Text>
-                <Text style={styles.controlHint}>Banner text to show above public leaderboard (leave empty to hide)</Text>
+              {/* 3. Tenant Public Leaderboard Link */}
+              <View
+                style={[
+                  styles.controlRow,
+                  styles.controlRowFull,
+                  { flexDirection: 'column', alignItems: 'stretch' },
+                ]}
+              >
+                <Text style={styles.controlLabel}>Tenant Public Leaderboard Link</Text>
+                <Text style={styles.controlHint}>
+                  Use this link so the public board always opens this tenant&apos;s festival and
+                  never another tenant&apos;s data.
+                </Text>
+                <View style={styles.publicLinkRow}>
+                  <Text numberOfLines={1} style={styles.publicLinkText}>
+                    {publicLeaderboardUrl || 'Create or select a tenant first'}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleCopyPublicLink}
+                    disabled={!publicLeaderboardUrl}
+                    style={[styles.copyLinkAction, !publicLeaderboardUrl && { opacity: 0.5 }]}
+                    accessibilityLabel="Copy tenant public leaderboard link"
+                  >
+                    <Copy size={16} color={coreColor(colors.teal, 'primaryText')} />
+                    <Text style={styles.copyLinkText}>{publicLinkCopied ? 'Copied' : 'Copy'}</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <TextInput
-                value={teamPointStatus}
-                onChangeText={setTeamPointStatus}
-                placeholder="e.g. After 10 Results, Final Status"
-                style={styles.textInput}
-                placeholderTextColor={colors.muted}
-                editable={!updateSettingsMutation.isPending}
-              />
-            </View>
 
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Auto Refresh</Text>
-                <Text style={styles.controlHint}>Refresh rankings automatically</Text>
+              {/* 4. Public Festival Name */}
+              <View
+                style={[
+                  styles.controlRow,
+                  isDesktopControlsGrid && styles.controlRowHalf,
+                  { flexDirection: 'column', alignItems: 'stretch' },
+                ]}
+              >
+                <View style={{ marginBottom: 8 }}>
+                  <Text style={styles.controlLabel}>Public Festival Name</Text>
+                  <Text style={styles.controlHint}>
+                    Name shown on the public leaderboard (leave empty to use{' '}
+                    {activeFestival?.custom_name
+                      ? `"${activeFestival.custom_name}"`
+                      : 'the active festival name'}
+                    )
+                  </Text>
+                </View>
+                <TextInput
+                  value={draft.publicFestivalName}
+                  onChangeText={(value) => patchDraft({ publicFestivalName: value })}
+                  placeholder={activeFestival?.custom_name || 'e.g. Festival 2026'}
+                  style={styles.textInput}
+                  placeholderTextColor={colors.muted}
+                  editable={!updateSettingsMutation.isPending}
+                  maxLength={120}
+                />
               </View>
-              <Switch
-                value={autoRefreshEnabled}
-                onValueChange={setAutoRefreshEnabled}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#BAE6FD', 'primarySoft') }}
-                thumbColor={autoRefreshEnabled ? colors.cyan : ui.colors.surface}
-              />
-            </View>
 
-            {autoRefreshEnabled && (
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => {
-                  const nextInterval = autoRefreshInterval === 60 ? 300 : autoRefreshInterval === 300 ? 900 : 60;
-                  setAutoRefreshInterval(nextInterval);
-                }}
-                style={[styles.dropdown, isDesktop && styles.controlRowHalf]}
+              {/* 5. Official Team Point Status */}
+              <View
+                style={[
+                  styles.controlRow,
+                  isDesktopControlsGrid && styles.controlRowHalf,
+                  { flexDirection: 'column', alignItems: 'stretch' },
+                ]}
+              >
+                <View style={{ marginBottom: 8 }}>
+                  <Text style={styles.controlLabel}>Official Team Point Status</Text>
+                  <Text style={styles.controlHint}>
+                    Banner text to show above public leaderboard (leave empty to hide)
+                  </Text>
+                </View>
+                <TextInput
+                  value={draft.teamPointStatus}
+                  onChangeText={(value) => patchDraft({ teamPointStatus: value })}
+                  placeholder="e.g. After 10 Results, Final Status"
+                  style={styles.textInput}
+                  placeholderTextColor={colors.muted}
+                  editable={!updateSettingsMutation.isPending}
+                />
+              </View>
+
+              {/* 6. Unit Ranking Publish Logic + Custom Number + Result Limit Sync */}
+              <View
+                style={[
+                  styles.controlRow,
+                  styles.controlRowFull,
+                  { flexDirection: 'column', alignItems: 'stretch' },
+                  isDesktopControlsGrid && styles.rankingRulesDesktop,
+                ]}
+              >
+                <View style={isDesktopControlsGrid && styles.rankingRulesHeader}>
+                  <Text style={styles.controlLabel}>Unit Ranking Publish Logic</Text>
+                  <Text style={styles.controlHint}>
+                    Limit how many published items are included in unit standings (previewed
+                    immediately in Draft)
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  disabled={!canEditSettings || updateSettingsMutation.isPending}
+                  onPress={() =>
+                    patchDraft({
+                      rankingMode: 'ALL',
+                      limitSelectionMode: 'preset',
+                      itemLimit: '',
+                    })
+                  }
+                  style={[
+                    styles.dropdown,
+                    isDesktopControlsGrid && styles.rankingOptionDesktop,
+                    draft.rankingMode === 'ALL' && {
+                      borderColor: colors.teal,
+                      backgroundColor: ui.colors.infoSoft,
+                    },
+                  ]}
+                >
+                  <Text style={styles.dropdownValue}>All Completed Items</Text>
+                </TouchableOpacity>
+
+                {PRESET_ITEM_LIMITS.map((preset) => {
+                  const selected =
+                    draft.rankingMode === 'LIMITED' &&
+                    draft.limitSelectionMode === 'preset' &&
+                    draft.itemLimit === preset;
+                  return (
+                    <TouchableOpacity
+                      key={preset}
+                      disabled={!canEditSettings || updateSettingsMutation.isPending}
+                      onPress={() =>
+                        patchDraft({
+                          rankingMode: 'LIMITED',
+                          limitSelectionMode: 'preset',
+                          itemLimit: preset,
+                        })
+                      }
+                      style={[
+                        styles.dropdown,
+                        isDesktopControlsGrid && styles.rankingOptionDesktop,
+                        selected && {
+                          borderColor: colors.teal,
+                          backgroundColor: ui.colors.infoSoft,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.dropdownValue}>First {preset} Completed Items</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                <View
+                  style={[
+                    styles.dropdown,
+                    isDesktopControlsGrid && styles.rankingOptionDesktop,
+                    isCustomLimitSelected && {
+                      borderColor: validationError ? ui.colors.danger : colors.teal,
+                      backgroundColor: validationError
+                        ? ui.colors.dangerSoft
+                        : ui.colors.infoSoft,
+                    },
+                  ]}
+                >
+                  <TouchableOpacity
+                    disabled={!canEditSettings || updateSettingsMutation.isPending}
+                    onPress={() =>
+                      patchDraft({
+                        rankingMode: 'LIMITED',
+                        limitSelectionMode: 'custom',
+                        itemLimit:
+                          draft.limitSelectionMode === 'custom' ? draft.itemLimit : '',
+                      })
+                    }
+                    style={{ flex: 1 }}
+                  >
+                    <Text style={styles.dropdownValue}>Custom Number</Text>
+                  </TouchableOpacity>
+                  <TextInput
+                    style={[
+                      styles.textInput,
+                      { height: 34, paddingVertical: 0, width: 88, textAlign: 'center' },
+                    ]}
+                    placeholder="e.g. 25"
+                    placeholderTextColor={colors.muted}
+                    editable={canEditSettings && !updateSettingsMutation.isPending}
+                    keyboardType="numeric"
+                    value={isCustomLimitSelected ? draft.itemLimit : ''}
+                    onFocus={() => {
+                      if (!isCustomLimitSelected) {
+                        patchDraft({
+                          rankingMode: 'LIMITED',
+                          limitSelectionMode: 'custom',
+                          itemLimit: '',
+                        });
+                      }
+                    }}
+                    onChangeText={(value) =>
+                      patchDraft({
+                        rankingMode: 'LIMITED',
+                        limitSelectionMode: 'custom',
+                        itemLimit: value,
+                      })
+                    }
+                  />
+                </View>
+
+                {validationError && (
+                  <View style={styles.validationBanner}>
+                    <Text style={styles.validationText}>{validationError}</Text>
+                  </View>
+                )}
+
+                <View
+                  style={[
+                    styles.rankingLimitSyncRow,
+                    draft.limitPublicResults && styles.rankingLimitSyncRowActive,
+                  ]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.controlLabel}>
+                      Apply Limit to Public Results &amp; Posters
+                    </Text>
+                    <Text style={styles.controlHint}>
+                      {draft.rankingMode === 'LIMITED' && draftParsedLimit
+                        ? draft.limitPublicResults
+                          ? `Draft ON: Public results, profiles & posters will only show the first ${draftParsedLimit} leaderboard items once saved.`
+                          : `Draft OFF: Only unit standings are capped at ${draftParsedLimit} items; public results still show all published items.`
+                        : 'Select a preset or Custom Number above to cap public results alongside the leaderboard.'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={draft.limitPublicResults}
+                    onValueChange={(value) => patchDraft({ limitPublicResults: value })}
+                    disabled={updateSettingsMutation.isPending}
+                    trackColor={{
+                      false: coreColor('#CBD5E1', 'primarySoft'),
+                      true: coreColor('#99F6E4', 'primarySoft'),
+                    }}
+                    thumbColor={draft.limitPublicResults ? colors.teal : ui.colors.surface}
+                    accessibilityLabel="Apply unit ranking item limit to public results and posters"
+                  />
+                </View>
+              </View>
+
+              {/* 7. Auto Refresh */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Auto Refresh</Text>
+                  <Text style={styles.controlHint}>Refresh rankings automatically</Text>
+                </View>
+                <Switch
+                  value={draft.autoRefreshEnabled}
+                  onValueChange={(value) => patchDraft({ autoRefreshEnabled: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#BAE6FD', 'primarySoft'),
+                  }}
+                  thumbColor={draft.autoRefreshEnabled ? colors.cyan : ui.colors.surface}
+                />
+              </View>
+
+              {draft.autoRefreshEnabled && (
+                <TouchableOpacity
+                  disabled={!canEditSettings || updateSettingsMutation.isPending}
+                  onPress={() => {
+                    const nextInterval =
+                      draft.autoRefreshInterval === 60
+                        ? 300
+                        : draft.autoRefreshInterval === 300
+                          ? 900
+                          : 60;
+                    patchDraft({ autoRefreshInterval: nextInterval });
+                  }}
+                  style={[styles.dropdown, isDesktopControlsGrid && styles.controlRowHalf]}
+                >
+                  <View>
+                    <Text style={styles.controlHint}>Refresh interval</Text>
+                    <Text style={styles.dropdownValue}>
+                      {draft.autoRefreshInterval >= 60
+                        ? `Every ${draft.autoRefreshInterval / 60} minutes`
+                        : `Every ${draft.autoRefreshInterval} seconds`}
+                    </Text>
+                  </View>
+                  <ChevronDown size={18} color={colors.muted} />
+                </TouchableOpacity>
+              )}
+
+              {/* 8. Freeze Leaderboard */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Freeze Leaderboard</Text>
+                  <Text style={styles.controlHint}>Freeze rankings to pause movement</Text>
+                </View>
+                <Switch
+                  value={draft.isFrozen}
+                  onValueChange={(value) => patchDraft({ isFrozen: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#FCA5A5', 'primarySoft'),
+                  }}
+                  thumbColor={draft.isFrozen ? coreColor('#EF4444', 'primary') : ui.colors.surface}
+                />
+              </View>
+
+              {/* 9. Preview Mode */}
+              <TouchableOpacity
+                disabled={!canEditSettings || updateSettingsMutation.isPending}
+                onPress={() =>
+                  patchDraft({
+                    previewVisibility: draft.previewVisibility === 'draft' ? 'public' : 'draft',
+                  })
+                }
+                style={[styles.dropdown, isDesktopControlsGrid && styles.controlRowHalf]}
               >
                 <View>
-                  <Text style={styles.controlHint}>Refresh interval</Text>
+                  <Text style={styles.controlHint}>Preview Mode</Text>
                   <Text style={styles.dropdownValue}>
-                    {autoRefreshInterval >= 60 ? `Every ${autoRefreshInterval / 60} minutes` : `Every ${autoRefreshInterval} seconds`}
+                    {draft.previewVisibility === 'draft' ? 'Draft Only' : 'Public Access'}
                   </Text>
                 </View>
                 <ChevronDown size={18} color={colors.muted} />
               </TouchableOpacity>
-            )}
 
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Freeze Leaderboard</Text>
-                <Text style={styles.controlHint}>Freeze rankings to pause movement</Text>
-              </View>
-              <Switch
-                value={isFrozen}
-                onValueChange={setIsFrozen}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#FCA5A5', 'primarySoft') }}
-                thumbColor={isFrozen ? coreColor('#EF4444', 'primary') : ui.colors.surface}
-              />
-            </View>
-
-            <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-              onPress={() => {
-                setPreviewVisibility(previewVisibility === 'draft' ? 'public' : 'draft');
-              }}
-              style={[styles.dropdown, isDesktop && styles.controlRowHalf]}
-            >
-              <View>
-                <Text style={styles.controlHint}>Preview Mode</Text>
-                <Text style={styles.dropdownValue}>{previewVisibility === 'draft' ? 'Draft Only' : 'Public Access'}</Text>
-              </View>
-              <ChevronDown size={18} color={colors.muted} />
-            </TouchableOpacity>
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Show Timestamps</Text>
-                <Text style={styles.controlHint}>Display latest update time</Text>
-              </View>
-              <Switch
-                value={showTimestamps}
-                onValueChange={setShowTimestamps}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                thumbColor={showTimestamps ? colors.teal : ui.colors.surface}
-              />
-            </View>
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Grade Summary</Text>
-                <Text style={styles.controlHint}>Display overall grades count</Text>
-              </View>
-              <Switch
-                value={showGradeSummary}
-                onValueChange={setShowGradeSummary}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                thumbColor={showGradeSummary ? colors.teal : ui.colors.surface}
-              />
-            </View>
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Competition Points and Grades</Text>
-                <Text style={styles.controlHint}>Show event points and grades across public pages and the Team Leader portal</Text>
-              </View>
-              <Switch
-                value={showCompetitionPointsGrades}
-                onValueChange={setShowCompetitionPointsGrades}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                thumbColor={showCompetitionPointsGrades ? colors.teal : ui.colors.surface}
-              />
-            </View>
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Poster Generation</Text>
-                <Text style={styles.controlHint}>Allow poster downloads for units</Text>
-              </View>
-              <Switch
-                value={posterEnabled}
-                onValueChange={setPosterEnabled}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                thumbColor={posterEnabled ? colors.teal : ui.colors.surface}
-              />
-            </View>
-
-            {posterEnabled && (
-              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
-                onPress={() => {
-                  const nextCount = posterTopCount === 3 ? 5 : posterTopCount === 5 ? 10 : 3;
-                  setPosterTopCount(nextCount);
-                }}
-                style={[styles.dropdown, isDesktop && styles.controlRowHalf]}
-              >
-                <View>
-                  <Text style={styles.controlHint}>Poster Top Rank Limit</Text>
-                  <Text style={styles.dropdownValue}>Top {posterTopCount} Units</Text>
+              {/* 10. Show Timestamps */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Show Timestamps</Text>
+                  <Text style={styles.controlHint}>Display latest update time</Text>
                 </View>
-                <ChevronDown size={18} color={colors.muted} />
-              </TouchableOpacity>
-            )}
-
-            <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.controlLabel}>Certificate Generation</Text>
-                <Text style={styles.controlHint}>Allow winners certificates</Text>
+                <Switch
+                  value={draft.showTimestamps}
+                  onValueChange={(value) => patchDraft({ showTimestamps: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#99F6E4', 'primarySoft'),
+                  }}
+                  thumbColor={draft.showTimestamps ? colors.teal : ui.colors.surface}
+                />
               </View>
-              <Switch
-                value={certificateEnabled}
-                onValueChange={setCertificateEnabled}
-                disabled={updateSettingsMutation.isPending}
-                trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
-                thumbColor={certificateEnabled ? colors.teal : ui.colors.surface}
-              />
+
+              {/* 11. Grade Summary */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Grade Summary</Text>
+                  <Text style={styles.controlHint}>Display overall grades count</Text>
+                </View>
+                <Switch
+                  value={draft.showGradeSummary}
+                  onValueChange={(value) => patchDraft({ showGradeSummary: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#99F6E4', 'primarySoft'),
+                  }}
+                  thumbColor={draft.showGradeSummary ? colors.teal : ui.colors.surface}
+                />
+              </View>
+
+              {/* 12. Competition Points and Grades */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Competition Points and Grades</Text>
+                  <Text style={styles.controlHint}>
+                    Show event points and grades across public pages and Team Leader portal
+                  </Text>
+                </View>
+                <Switch
+                  value={draft.showCompetitionPointsGrades}
+                  onValueChange={(value) => patchDraft({ showCompetitionPointsGrades: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#99F6E4', 'primarySoft'),
+                  }}
+                  thumbColor={draft.showCompetitionPointsGrades ? colors.teal : ui.colors.surface}
+                />
+              </View>
+
+              {/* 13. Poster Generation */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Poster Generation</Text>
+                  <Text style={styles.controlHint}>Allow poster downloads for units</Text>
+                </View>
+                <Switch
+                  value={draft.posterEnabled}
+                  onValueChange={(value) => patchDraft({ posterEnabled: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#99F6E4', 'primarySoft'),
+                  }}
+                  thumbColor={draft.posterEnabled ? colors.teal : ui.colors.surface}
+                />
+              </View>
+
+              {draft.posterEnabled && (
+                <TouchableOpacity
+                  disabled={!canEditSettings || updateSettingsMutation.isPending}
+                  onPress={() => {
+                    const nextCount =
+                      draft.posterTopCount === 3 ? 5 : draft.posterTopCount === 5 ? 10 : 3;
+                    patchDraft({ posterTopCount: nextCount });
+                  }}
+                  style={[styles.dropdown, isDesktopControlsGrid && styles.controlRowHalf]}
+                >
+                  <View>
+                    <Text style={styles.controlHint}>Poster Top Rank Limit</Text>
+                    <Text style={styles.dropdownValue}>Top {draft.posterTopCount} Units</Text>
+                  </View>
+                  <ChevronDown size={18} color={colors.muted} />
+                </TouchableOpacity>
+              )}
+
+              {/* 14. Certificate Generation */}
+              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.controlLabel}>Certificate Generation</Text>
+                  <Text style={styles.controlHint}>Allow winners certificates</Text>
+                </View>
+                <Switch
+                  value={draft.certificateEnabled}
+                  onValueChange={(value) => patchDraft({ certificateEnabled: value })}
+                  disabled={updateSettingsMutation.isPending}
+                  trackColor={{
+                    false: coreColor('#CBD5E1', 'primarySoft'),
+                    true: coreColor('#99F6E4', 'primarySoft'),
+                  }}
+                  thumbColor={draft.certificateEnabled ? colors.teal : ui.colors.surface}
+                />
+              </View>
             </View>
-          </View>
 
-          <View style={styles.actionBlock}>
-            <Text style={styles.blockTitle}>Settings Actions</Text>
-            {hasUnsavedChanges && <View style={{ padding: 12, borderRadius: 10, backgroundColor: ui.colors.warningSoft, borderWidth: 1, borderColor: ui.colors.warning }}><Text style={{ color: ui.colors.warning }}>You have unsaved changes. Public settings update only after you save.</Text></View>}
-            {hasUnsavedChanges && <TouchableOpacity onPress={() => { hydrate(settings ?? null); setBaseline(normalized(settings ?? null)); }} disabled={updateSettingsMutation.isPending} style={styles.outlineAction}><RotateCcw size={17} color={coreColor(colors.teal, 'primaryText')} /><Text style={styles.outlineActionText}>Discard Changes</Text></TouchableOpacity>}
-            <TouchableOpacity 
-              onPress={handleApplySettings} 
-              style={[styles.primaryAction, updateSettingsMutation.isPending && { opacity: 0.7 }]}
-              disabled={updateSettingsMutation.isPending || !canEditSettings || !hasUnsavedChanges}
-            >
-              <Rocket size={17} color={ui.colors.onPrimary} />
-              <Text style={styles.primaryActionText}>
-                {updateSettingsMutation.isPending ? 'Saving...' : 'Public Save'}
-              </Text>
-            </TouchableOpacity>
+            {/* AUTHORITATIVE BOTTOM SAVE GATE */}
+            <View style={styles.actionBlock}>
+              <Text style={styles.blockTitle}>Save &amp; Publish Gate</Text>
 
-            <Text style={[styles.blockTitle, { marginTop: 12 }]}>Manual Actions</Text>
-            <TouchableOpacity
-              onPress={() => refetch()}
-              style={styles.outlineAction}
-              disabled={isRefetching || !festivalId || !tenant_id}
-            >
-              <RefreshCw size={17} color={coreColor(colors.teal, 'primaryText')} />
-              <Text style={styles.outlineActionText}>
-                {isRefetching ? 'Recalculating...' : 'Recalculate Rankings'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+              {hasUnsavedChanges ? (
+                <View style={styles.unsavedBox}>
+                  <Text style={styles.unsavedTitle}>
+                    {changedLabels.length} Unsaved Draft Change
+                    {changedLabels.length === 1 ? '' : 's'}
+                  </Text>
+                  <Text style={styles.unsavedList}>{changedLabels.join(' • ')}</Text>
+                  <Text style={styles.unsavedSub}>
+                    None of these changes have gone to the public page. Click Save Settings below to
+                    apply them publicly.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.syncedBox}>
+                  <CheckCircle2 size={15} color={coreColor('#15803D', 'success')} />
+                  <Text style={styles.syncedText}>
+                    No unsaved changes. Public page reflects your saved settings.
+                  </Text>
+                </View>
+              )}
+
+              {saveNotice && (
+                <View
+                  accessibilityRole="alert"
+                  style={[
+                    styles.noticeBox,
+                    saveNotice.tone === 'error' ? styles.noticeBoxError : styles.noticeBoxSuccess,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.noticeText,
+                      {
+                        color:
+                          saveNotice.tone === 'error'
+                            ? ui.colors.danger
+                            : coreColor('#15803D', 'success'),
+                      },
+                    ]}
+                  >
+                    {saveNotice.text}
+                  </Text>
+                </View>
+              )}
+
+              <View style={[styles.saveButtonsRow, isMobile && { flexDirection: 'column' }]}>
+                {hasUnsavedChanges && (
+                  <TouchableOpacity
+                    onPress={handleDiscardDraft}
+                    disabled={updateSettingsMutation.isPending}
+                    style={[styles.outlineAction, !isMobile && { flex: 0.9 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Discard unsaved draft changes"
+                  >
+                    <RotateCcw size={17} color={coreColor(colors.teal, 'primaryText')} />
+                    <Text style={styles.outlineActionText}>Discard Draft</Text>
+                  </TouchableOpacity>
+                )}
+
+                <TouchableOpacity
+                  onPress={handleSaveToPublic}
+                  style={[
+                    styles.primaryAction,
+                    !isMobile && { flex: 1.4 },
+                    (!hasUnsavedChanges || Boolean(validationError) || updateSettingsMutation.isPending) &&
+                      styles.primaryActionDisabled,
+                  ]}
+                  disabled={
+                    updateSettingsMutation.isPending ||
+                    !canEditSettings ||
+                    !hasUnsavedChanges ||
+                    Boolean(validationError)
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel="Save settings to public leaderboard"
+                >
+                  <Save size={17} color={ui.colors.onPrimary} />
+                  <Text style={styles.primaryActionText}>
+                    {updateSettingsMutation.isPending
+                      ? 'Saving Settings...'
+                      : hasUnsavedChanges
+                        ? `Save Settings (${changedLabels.length})`
+                        : 'Save Settings'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={[styles.blockTitle, { marginTop: 12 }]}>Admin Manual Actions</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  void refetch();
+                  void draftPreviewQuery.refetch();
+                  void livePreviewQuery.refetch();
+                }}
+                style={styles.outlineAction}
+                disabled={isRefetching || !festivalId || !tenant_id}
+              >
+                <RefreshCw size={17} color={coreColor(colors.teal, 'primaryText')} />
+                <Text style={styles.outlineActionText}>
+                  {isRefetching ? 'Recalculating...' : 'Refresh Admin Preview Data'}
+                </Text>
+              </TouchableOpacity>
+            </View>
 
             <View style={styles.summaryBlock}>
-              <Text style={styles.blockTitle}>Data Summary</Text>
+              <Text style={styles.blockTitle}>Saved vs Draft Status</Text>
               <View style={styles.summaryLine}>
-                <Text style={styles.summaryLabel}>Source</Text>
-                <Text style={styles.summaryValue}>Published results</Text>
+                <Text style={styles.summaryLabel}>Saved Public Visibility</Text>
+                <Text style={styles.summaryValue}>
+                  {savedCanonical.is_public_visible ? 'Live on Public' : 'Paused (Hidden)'}
+                </Text>
               </View>
               <View style={styles.summaryLine}>
-                <Text style={styles.summaryLabel}>Visibility</Text>
-                <Text style={styles.summaryValue}>{settings?.is_public_visible ? 'Live' : 'Paused'}{isPublicVisible !== (settings?.is_public_visible ?? false) ? ' (unsaved change)' : ''}</Text>
+                <Text style={styles.summaryLabel}>Draft Visibility</Text>
+                <Text style={styles.summaryValue}>
+                  {draft.isPublicVisible ? 'Live' : 'Paused'}
+                  {draft.isPublicVisible !== savedCanonical.is_public_visible ? ' (unsaved)' : ''}
+                </Text>
               </View>
               <View style={styles.summaryLine}>
-                <Text style={styles.summaryLabel}>Last update</Text>
+                <Text style={styles.summaryLabel}>Saved Ranking Rule</Text>
+                <Text style={styles.summaryValue}>
+                  {savedCanonical.ranking_mode === 'LIMITED' && savedCanonical.item_limit
+                    ? `First ${savedCanonical.item_limit} Items`
+                    : 'All Public Items'}
+                </Text>
+              </View>
+              <View style={styles.summaryLine}>
+                <Text style={styles.summaryLabel}>Latest Result Update</Text>
                 <Text style={styles.summaryValue}>{formatDateTime(latestUpdate)}</Text>
               </View>
             </View>
           </View>
-          </View>
+        </View>
 
-        <View style={[styles.controlPanel, isDesktop ? styles.previewPanelDesktop : styles.panelStacked]}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={styles.controlTitle}>Live Points Preview</Text>
-            {isPreviewFetching && <RefreshCw size={16} color={coreColor(colors.teal, 'primaryText')} />}
-          </View>
-          <Text style={styles.controlSub}>
-            Current {rankingMode === 'LIMITED' ? `(Limited to ${itemLimit || '0'} items)` : '(All Items)'} standings.
-          </Text>
-
-          <ScrollView style={[styles.previewContainer, isDesktop && styles.previewContainerDesktop]} contentContainerStyle={styles.previewContent}>
-            {isPreviewError ? (
-              <Text style={styles.previewEmpty}>Preview could not be loaded. Check the leaderboard API access and retry.</Text>
-            ) : publicPreview?.map((row: any, i: number) => (
-              <View key={row.organisation_id} style={styles.previewRow}>
-                <View style={styles.previewRank}>
-                  <Text style={styles.previewRankText}>#{i + 1}</Text>
+        {/* RIGHT / BOTTOM PANEL: SPACIOUS PREVIEW (DRAFT) WORKBENCH */}
+        <View
+          style={[
+            styles.controlPanel,
+            useSideBySide ? styles.previewPanelDesktop : styles.panelStacked,
+          ]}
+        >
+          {/* Preview Header & Draft/Live Mode Switcher */}
+          <View style={styles.previewHeaderRow}>
+            <View style={{ flex: 1 }}>
+              <View style={styles.previewTitleRow}>
+                <Eye size={18} color={coreColor(colors.teal, 'primaryText')} />
+                <Text style={styles.controlTitle}>
+                  {previewSource === 'draft' ? 'Preview (Draft)' : 'Live Public Snapshot'}
+                </Text>
+                <View
+                  style={[
+                    styles.previewModeBadge,
+                    previewSource === 'draft' && hasUnsavedChanges
+                      ? styles.previewModeBadgeDraft
+                      : styles.previewModeBadgeSynced,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.previewModeBadgeText,
+                      {
+                        color:
+                          previewSource === 'draft' && hasUnsavedChanges
+                            ? ui.colors.warning
+                            : coreColor(colors.teal, 'primaryText'),
+                      },
+                    ]}
+                  >
+                    {previewSource === 'draft'
+                      ? hasUnsavedChanges
+                        ? 'DRAFT · UNSAVED'
+                        : 'DRAFT · SYNCED'
+                      : 'SAVED LIVE'}
+                  </Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.previewOrgName}>{row.organisation_name}</Text>
-                </View>
-                <Text style={styles.previewPoints}>{row.total_points} pts</Text>
+                {activePreviewQuery.isFetching && (
+                  <ActivityIndicator size="small" color={coreColor(colors.teal, 'primaryText')} />
+                )}
               </View>
-            ))}
-            {!isPreviewError && !isPreviewFetching && (!publicPreview || publicPreview.length === 0) && (
-              <Text style={styles.previewEmpty}>
-                No public items match this logic.
+              <Text style={styles.previewSubtitle}>
+                {previewSource === 'draft'
+                  ? 'Admin-only simulation of your current toggles, category item counts, and unit standings. Public visitors do not see unsaved changes.'
+                  : 'Standings and category item counts currently active in saved public settings.'}
               </Text>
-            )}
-          </ScrollView>
+            </View>
+
+            <View style={styles.sourceSwitchGroup} accessibilityRole="tablist">
+              <TouchableOpacity
+                accessibilityRole="tab"
+                accessibilityState={{ selected: previewSource === 'draft' }}
+                onPress={() => setPreviewSource('draft')}
+                style={[
+                  styles.sourceSwitchBtn,
+                  previewSource === 'draft' && styles.sourceSwitchBtnActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sourceSwitchText,
+                    previewSource === 'draft' && styles.sourceSwitchTextActive,
+                  ]}
+                >
+                  Preview (Draft)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="tab"
+                accessibilityState={{ selected: previewSource === 'live' }}
+                onPress={() => setPreviewSource('live')}
+                style={[
+                  styles.sourceSwitchBtn,
+                  previewSource === 'live' && styles.sourceSwitchBtnActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sourceSwitchText,
+                    previewSource === 'live' && styles.sourceSwitchTextActive,
+                  ]}
+                >
+                  Saved Live
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Simulated Public Header & Active Control Chips */}
+          <View style={styles.simulatedBanner}>
+            <View style={styles.simulatedBannerTop}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.simulatedEyebrow}>PUBLIC BOARD HEADER PREVIEW</Text>
+                <Text style={styles.simulatedFestivalTitle}>
+                  {effectivePreviewConfig.festivalName}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.statusBadge,
+                  effectivePreviewConfig.isPublicVisible
+                    ? styles.statusBadgeLive
+                    : styles.statusBadgePaused,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    {
+                      color: effectivePreviewConfig.isPublicVisible
+                        ? coreColor('#15803D', 'success')
+                        : ui.colors.warning,
+                    },
+                  ]}
+                >
+                  {effectivePreviewConfig.isPublicVisible
+                    ? 'Visible to Public'
+                    : 'Hidden on Public (Admin Preview)'}
+                </Text>
+              </View>
+            </View>
+
+            {effectivePreviewConfig.teamPointStatus ? (
+              <View style={styles.statusBannerPreview}>
+                <Text style={styles.statusBannerLabel}>OFFICIAL STATUS BANNER:</Text>
+                <Text style={styles.statusBannerValue}>
+                  {effectivePreviewConfig.teamPointStatus}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.ruleChipsWrap}>
+              <View style={styles.ruleChip}>
+                <Text style={styles.ruleChipText}>
+                  {effectivePreviewConfig.rankingMode === 'LIMITED'
+                    ? `Rule: First ${effectivePreviewConfig.itemLimit ?? '?'} Items`
+                    : 'Rule: All Public Items'}
+                </Text>
+              </View>
+              <View style={styles.ruleChip}>
+                <Text style={styles.ruleChipText}>
+                  Results &amp; Posters Cap:{' '}
+                  {effectivePreviewConfig.rankingMode === 'LIMITED' &&
+                  effectivePreviewConfig.limitPublicResults
+                    ? 'ON'
+                    : 'OFF'}
+                </Text>
+              </View>
+              <View style={styles.ruleChip}>
+                <Text style={styles.ruleChipText}>
+                  Individual: {effectivePreviewConfig.showIndividualRankings ? 'ON' : 'OFF'}
+                </Text>
+              </View>
+              <View style={styles.ruleChip}>
+                <Text style={styles.ruleChipText}>
+                  Points/Grades:{' '}
+                  {effectivePreviewConfig.showCompetitionPointsGrades ? 'Shown' : 'Hidden'}
+                </Text>
+              </View>
+              <View style={styles.ruleChip}>
+                <Text style={styles.ruleChipText}>
+                  Grade Summary: {effectivePreviewConfig.showGradeSummary ? 'ON' : 'OFF'}
+                </Text>
+              </View>
+              {effectivePreviewConfig.isFrozen && (
+                <View style={[styles.ruleChip, { backgroundColor: ui.colors.dangerSoft }]}>
+                  <Text style={[styles.ruleChipText, { color: ui.colors.danger }]}>Frozen</Text>
+                </View>
+              )}
+              <View style={styles.ruleChip}>
+                <Text style={styles.ruleChipText}>
+                  Posters:{' '}
+                  {effectivePreviewConfig.posterEnabled
+                    ? `Top ${effectivePreviewConfig.posterTopCount}`
+                    : 'OFF'}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* 4 KPI Summary Cards */}
+          <View style={styles.kpiGrid}>
+            <View style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>Included Items</Text>
+              <Text style={styles.kpiValue}>
+                {formatNumber(previewAnalytics.includedItemsCount)}
+                <Text style={styles.kpiValueMuted}>
+                  {' '}
+                  / {formatNumber(previewAnalytics.totalPublicVisibleItems)}
+                </Text>
+              </Text>
+              <Text style={styles.kpiSub}>
+                {previewAnalytics.heldBackItemsCount > 0
+                  ? `${previewAnalytics.heldBackItemsCount} public held back`
+                  : `${previewAnalytics.totalCorePublishedItems} core published`}
+              </Text>
+            </View>
+
+            <View style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>Categories</Text>
+              <Text style={styles.kpiValue}>
+                {formatNumber(activeCategoriesWithItems)}
+                <Text style={styles.kpiValueMuted}>
+                  {' '}
+                  / {formatNumber(previewAnalytics.categories.length)}
+                </Text>
+              </Text>
+              <Text style={styles.kpiSub}>With counted items</Text>
+            </View>
+
+            <View style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>Units Ranked</Text>
+              <Text style={styles.kpiValue}>{formatNumber(previewRows.length)}</Text>
+              <Text style={styles.kpiSub}>
+                {formatNumber(previewAnalytics.includedResultsCount)} result entries
+              </Text>
+            </View>
+
+            <View style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>Total Points</Text>
+              <Text style={styles.kpiValue}>{formatNumber(previewTotalPoints)}</Text>
+              <Text style={styles.kpiSub}>
+                {previewSource === 'draft' && pointsDeltaVsLive !== 0
+                  ? `${pointsDeltaVsLive > 0 ? '+' : ''}${formatNumber(pointsDeltaVsLive)} pts vs Live`
+                  : 'Across ranked units'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Preview Section Tabs */}
+          <View style={styles.sectionTabsRow} accessibilityRole="tablist">
+            {(
+              [
+                { key: 'all', label: 'All Data', icon: Layers },
+                {
+                  key: 'categories',
+                  label: `Categories (${previewAnalytics.categories.length})`,
+                  icon: ListChecks,
+                },
+                {
+                  key: 'units',
+                  label: `Unit Standings (${previewRows.length})`,
+                  icon: Trophy,
+                },
+                {
+                  key: 'items',
+                  label: `Public Items (${previewAnalytics.publicItems.length})`,
+                  icon: Eye,
+                },
+              ] as const
+            ).map((tab) => {
+              const IconComponent = tab.icon;
+              const active = previewTab === tab.key;
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setPreviewTab(tab.key)}
+                  style={[styles.sectionTabBtn, active && styles.sectionTabBtnActive]}
+                >
+                  <IconComponent
+                    size={14}
+                    color={active ? ui.colors.onPrimary : colors.muted}
+                  />
+                  <Text style={[styles.sectionTabText, active && styles.sectionTabTextActive]}>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* CATEGORY BREAKDOWN SECTION ("നിലവിൽ ഏതൊക്കെ കാറ്റഗറിയിൽ എത്ര ഉണ്ട്") */}
+          {(previewTab === 'all' || previewTab === 'categories') && (
+            <View style={styles.previewSectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <View>
+                  <Text style={styles.sectionHeadingTitle}>
+                    Category Item &amp; Points Breakdown (
+                    {previewSource === 'draft' ? 'Draft' : 'Live'})
+                  </Text>
+                  <Text style={styles.sectionHeadingSub}>
+                    Current count of included items, publicly marked items, core-published items,
+                    and points in each category.
+                  </Text>
+                </View>
+              </View>
+
+              {previewAnalytics.categories.length === 0 ? (
+                <Text style={styles.previewEmpty}>No categories configured for this festival yet.</Text>
+              ) : (
+                <View style={styles.categoryGrid}>
+                  {previewAnalytics.categories.map((cat) => {
+                    const denominator = Math.max(
+                      cat.publicVisibleItems,
+                      cat.totalFestivalItems,
+                      1,
+                    );
+                    const ratio = Math.min(100, Math.round((cat.includedItems / denominator) * 100));
+                    return (
+                      <View
+                        key={cat.code}
+                        style={[
+                          styles.categoryStatCard,
+                          cat.includedItems > 0 && styles.categoryStatCardActive,
+                        ]}
+                      >
+                        <View style={styles.categoryCardTop}>
+                          <View style={styles.categoryCodeBadge}>
+                            <Text style={styles.categoryCodeText}>{cat.code}</Text>
+                          </View>
+                          <Text style={styles.categoryNameText} numberOfLines={1}>
+                            {cat.name}
+                          </Text>
+                          <Text style={styles.categoryPointsText}>
+                            {formatNumber(cat.includedPoints)} pts
+                          </Text>
+                        </View>
+
+                        <View style={styles.categoryNumbersRow}>
+                          <View>
+                            <Text style={styles.categoryBigCount}>
+                              {cat.includedItems}{' '}
+                              <Text style={styles.categoryCountUnit}>
+                                item{cat.includedItems === 1 ? '' : 's'} in draft
+                              </Text>
+                            </Text>
+                            <Text style={styles.categoryMetaLine}>
+                              Public: {cat.publicVisibleItems} • Core: {cat.corePublishedItems} •
+                              Total: {cat.totalFestivalItems}
+                            </Text>
+                          </View>
+                          <View style={{ alignItems: 'flex-end' }}>
+                            <Text style={styles.categoryEntriesText}>
+                              {cat.includedResultsCount} result
+                              {cat.includedResultsCount === 1 ? '' : 's'}
+                            </Text>
+                            {cat.heldBackItems > 0 ? (
+                              <View style={styles.heldBackPill}>
+                                <Text style={styles.heldBackPillText}>
+                                  {cat.heldBackItems} held back
+                                </Text>
+                              </View>
+                            ) : cat.pendingAdminItems > 0 ? (
+                              <Text style={styles.categoryPendingText}>
+                                {cat.pendingAdminItems} not public
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+
+                        <View style={styles.progressTrack}>
+                          <View style={[styles.progressFill, { width: `${ratio}%` }]} />
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* SPACIOUS UNIT STANDINGS TABLE (DRAFT) */}
+          {(previewTab === 'all' || previewTab === 'units') && (
+            <View style={styles.previewSectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <View>
+                  <Text style={styles.sectionHeadingTitle}>
+                    Unit Standings ({previewSource === 'draft' ? 'Draft Preview' : 'Saved Live'})
+                  </Text>
+                  <Text style={styles.sectionHeadingSub}>
+                    {effectivePreviewConfig.rankingMode === 'LIMITED'
+                      ? `Calculated from the first ${effectivePreviewConfig.itemLimit ?? 0} publicly published items.`
+                      : 'Calculated from all publicly published items.'}
+                  </Text>
+                </View>
+              </View>
+
+              {previewSource === 'draft' && validationError ? (
+                <Text style={styles.previewEmpty}>{validationError}</Text>
+              ) : activePreviewQuery.isError ? (
+                <Text style={styles.previewEmpty}>
+                  Preview could not be loaded. Check leaderboard API access and retry.
+                </Text>
+              ) : previewRows.length === 0 ? (
+                <Text style={styles.previewEmpty}>
+                  No public unit standings match this configuration yet.
+                </Text>
+              ) : (
+                <View style={styles.standingsTableWrap}>
+                  {!isMobile && (
+                    <View style={styles.standingsHeader}>
+                      <Text style={[styles.standingsTh, { width: 58 }]}>Rank</Text>
+                      <Text style={[styles.standingsTh, { flex: 1.8 }]}>Unit / Team</Text>
+                      <Text style={[styles.standingsTh, { flex: 1.1 }]}>Podium (1/2/3)</Text>
+                      <Text style={[styles.standingsTh, { flex: 1.4 }]}>Grades (A+/A/B/C)</Text>
+                      <Text style={[styles.standingsTh, { width: 112, textAlign: 'right' }]}>
+                        Points
+                      </Text>
+                    </View>
+                  )}
+
+                  {previewRows.map((row, index) => {
+                    const rank = index + 1;
+                    const liveEntry = row.organisation_id
+                      ? livePointsByOrg.get(row.organisation_id)
+                      : undefined;
+                    const pointDiff =
+                      previewSource === 'draft' && liveEntry
+                        ? row.total_points - liveEntry.points
+                        : 0;
+                    const rankDiff =
+                      previewSource === 'draft' && liveEntry ? liveEntry.rank - rank : 0;
+                    const gradesVisible =
+                      effectivePreviewConfig.showGradeSummary &&
+                      effectivePreviewConfig.showCompetitionPointsGrades;
+
+                    return (
+                      <View
+                        key={row.organisation_id ?? `${row.organisation_name}-${index}`}
+                        style={[
+                          styles.standingsRow,
+                          isMobile && styles.standingsRowMobile,
+                          rank <= 3 && styles.standingsRowTop,
+                        ]}
+                      >
+                        <View style={[styles.standingsRankCol, !isMobile && { width: 58 }]}>
+                          <View
+                            style={[
+                              styles.previewRank,
+                              rank === 1 && styles.previewRankGold,
+                              rank <= 3 && { borderWidth: 1, borderColor: colors.teal },
+                            ]}
+                          >
+                            <Text style={styles.previewRankText}>#{rank}</Text>
+                          </View>
+                          {rankDiff !== 0 && (
+                            <Text
+                              style={[
+                                styles.rankDeltaText,
+                                {
+                                  color:
+                                    rankDiff > 0
+                                      ? coreColor('#15803D', 'success')
+                                      : ui.colors.danger,
+                                },
+                              ]}
+                            >
+                              {rankDiff > 0 ? `▲${rankDiff}` : `▼${Math.abs(rankDiff)}`}
+                            </Text>
+                          )}
+                        </View>
+
+                        <View style={{ flex: 1.8, minWidth: 140 }}>
+                          <Text style={styles.previewOrgName}>{row.organisation_name}</Text>
+                          <Text style={styles.standingsMeta}>
+                            {row.result_count} result{row.result_count === 1 ? '' : 's'}
+                            {row.grace_marks_awarded ? ` • +${row.grace_marks_awarded} grace` : ''}
+                            {effectivePreviewConfig.showTimestamps && row.latest_published_at
+                              ? ` • ${formatDateTime(row.latest_published_at)}`
+                              : ''}
+                          </Text>
+                        </View>
+
+                        <View style={[styles.podiumRow, !isMobile && { flex: 1.1 }]}>
+                          <View style={styles.medalPill}>
+                            <Text style={styles.medalPillText}>1st: {row.first_place_count}</Text>
+                          </View>
+                          <View style={styles.medalPill}>
+                            <Text style={styles.medalPillText}>2nd: {row.second_place_count}</Text>
+                          </View>
+                          <View style={styles.medalPill}>
+                            <Text style={styles.medalPillText}>3rd: {row.third_place_count}</Text>
+                          </View>
+                        </View>
+
+                        <View style={[styles.gradesWrap, !isMobile && { flex: 1.4 }]}>
+                          <View style={[styles.gradeChip, !gradesVisible && styles.dimmedChip]}>
+                            <Text style={styles.gradeChipText}>A+ {row.grade_a_plus_count}</Text>
+                          </View>
+                          <View style={[styles.gradeChip, !gradesVisible && styles.dimmedChip]}>
+                            <Text style={styles.gradeChipText}>A {row.grade_a_count}</Text>
+                          </View>
+                          <View style={[styles.gradeChip, !gradesVisible && styles.dimmedChip]}>
+                            <Text style={styles.gradeChipText}>B {row.grade_b_count}</Text>
+                          </View>
+                          <View style={[styles.gradeChip, !gradesVisible && styles.dimmedChip]}>
+                            <Text style={styles.gradeChipText}>C {row.grade_c_count}</Text>
+                          </View>
+                        </View>
+
+                        <View
+                          style={[
+                            styles.pointsCol,
+                            !isMobile && { width: 112, alignItems: 'flex-end' },
+                          ]}
+                        >
+                          <Text style={styles.previewPoints}>
+                            {formatNumber(row.total_points)} pts
+                          </Text>
+                          {pointDiff !== 0 && (
+                            <Text
+                              style={[
+                                styles.pointsDeltaText,
+                                {
+                                  color:
+                                    pointDiff > 0
+                                      ? coreColor('#15803D', 'success')
+                                      : ui.colors.warning,
+                                },
+                              ]}
+                            >
+                              {pointDiff > 0 ? `+${pointDiff}` : pointDiff} vs live
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* INCLUDED & HELD-BACK PUBLIC ITEMS LIST */}
+          {(previewTab === 'items' ||
+            (previewTab === 'all' && effectivePreviewConfig.rankingMode === 'LIMITED')) && (
+            <View style={styles.previewSectionBlock}>
+              <View style={styles.sectionHeadingRow}>
+                <View>
+                  <Text style={styles.sectionHeadingTitle}>
+                    Public Items Order ({previewAnalytics.includedItemsCount} Included
+                    {previewAnalytics.heldBackItemsCount > 0
+                      ? ` · ${previewAnalytics.heldBackItemsCount} Held Back`
+                      : ''}
+                    )
+                  </Text>
+                  <Text style={styles.sectionHeadingSub}>
+                    Ordered by earliest publication time, matching the exact public leaderboard item
+                    cap rule.
+                  </Text>
+                </View>
+              </View>
+
+              {previewAnalytics.publicItems.length === 0 ? (
+                <Text style={styles.previewEmpty}>
+                  No competition items are currently marked Public in Item Results.
+                </Text>
+              ) : (
+                <ScrollView style={styles.itemsListScroll} nestedScrollEnabled>
+                  {previewAnalytics.publicItems.map((item) => (
+                    <View
+                      key={item.itemId}
+                      style={[
+                        styles.itemPreviewRow,
+                        !item.includedInDraft && styles.itemPreviewRowExcluded,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.itemOrderBadge,
+                          !item.includedInDraft && styles.itemOrderBadgeExcluded,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.itemOrderText,
+                            !item.includedInDraft && { color: colors.muted },
+                          ]}
+                        >
+                          #{item.publishOrder}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemPreviewTitle} numberOfLines={1}>
+                          {item.itemNameMl || item.itemName}
+                          {item.itemCode ? ` (${item.itemCode})` : ''}
+                        </Text>
+                        <Text style={styles.itemPreviewMeta}>
+                          {item.categoryCodes.join(', ')} • {item.isGroup ? 'Group' : 'Individual'}{' '}
+                          • {item.resultCount} result{item.resultCount === 1 ? '' : 's'}
+                        </Text>
+                      </View>
+                      <Text style={styles.itemPreviewPoints}>{item.totalPoints} pts</Text>
+                      <View
+                        style={[
+                          styles.itemStatePill,
+                          item.includedInDraft
+                            ? styles.itemStateIncluded
+                            : styles.itemStateExcluded,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.itemStateText,
+                            {
+                              color: item.includedInDraft
+                                ? coreColor('#15803D', 'success')
+                                : ui.colors.textMuted,
+                            },
+                          ]}
+                        >
+                          {item.includedInDraft ? 'Included' : 'Held Back'}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+            </View>
+          )}
         </View>
       </View>
 
@@ -661,8 +1732,9 @@ export default function LeaderboardControlsPage() {
           <ShieldCheck size={18} color={coreColor(colors.teal, 'primaryText')} />
         </View>
         <Text style={styles.infoText}>
-          Leaderboard management displays unit/team rankings only. Individual participant
-          points are not exposed in this control panel.
+          Strict Save Rule Active: Toggling switches or editing limits in Leaderboard Controls
+          updates Preview (Draft) only. Public pages and snapshots update exclusively when you click
+          Save Settings.
         </Text>
       </View>
     </>
@@ -670,8 +1742,81 @@ export default function LeaderboardControlsPage() {
 }
 
 const styles = StyleSheet.create({
+  guardStrip: {
+    width: '100%',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  guardStripClean: {
+    backgroundColor: ui.colors.surface,
+    borderColor: colors.border,
+  },
+  guardStripDirty: {
+    backgroundColor: ui.colors.warningSoft,
+    borderColor: ui.colors.warning,
+  },
+  guardTitle: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 14,
+  },
+  guardSub: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  guardPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  statusBadgeLive: {
+    backgroundColor: ui.colors.successSoft,
+    borderColor: coreColor('#BBF7D0', 'border'),
+  },
+  statusBadgePaused: {
+    backgroundColor: ui.colors.background,
+    borderColor: colors.border,
+  },
+  statusBadgeText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11,
+  },
+  layoutToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.teal,
+    backgroundColor: ui.colors.surface,
+  },
+  layoutToggleText: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11,
+  },
   workbench: {
-    gap: 14,
+    gap: 16,
     alignItems: 'flex-start',
     width: '100%',
   },
@@ -687,7 +1832,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 16,
+    padding: 18,
     shadowColor: ui.shadow.shadowColor,
     shadowOpacity: 0.06,
     shadowRadius: 12,
@@ -695,29 +1840,29 @@ const styles = StyleSheet.create({
   },
   settingsPanelDesktop: {
     width: 'auto',
-    flex: 1.35,
-    minWidth: 0,
+    flex: 0.95,
+    minWidth: 420,
   },
   previewPanelDesktop: {
     width: 'auto',
-    flex: 0.8,
-    minWidth: 290,
-    maxWidth: 470,
+    flex: 1.25,
+    minWidth: 520,
   },
   panelStacked: {
     width: '100%',
   },
   controlTitle: {
     color: colors.text,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 18,
   },
   controlSub: {
     color: colors.muted,
-    fontFamily: "Outfit_400Regular",
+    fontFamily: 'Outfit_400Regular',
     fontSize: 12,
-    marginTop: 2,
+    marginTop: 3,
     marginBottom: 16,
+    lineHeight: 18,
   },
   controlList: {
     marginBottom: 12,
@@ -738,7 +1883,7 @@ const styles = StyleSheet.create({
   },
   controlRowHalf: {
     width: '48%',
-    minWidth: 250,
+    minWidth: 230,
     flexGrow: 1,
     borderWidth: 1,
     borderBottomWidth: 1,
@@ -755,10 +1900,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    padding: 11,
+    padding: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 11,
+    borderRadius: 12,
     backgroundColor: ui.colors.surface,
   },
   rankingRulesHeader: {
@@ -767,9 +1912,24 @@ const styles = StyleSheet.create({
   },
   rankingOptionDesktop: {
     width: '31%',
+    minWidth: 170,
     flexGrow: 1,
     marginTop: 0,
     marginBottom: 0,
+  },
+  validationBanner: {
+    width: '100%',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 9,
+    backgroundColor: ui.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: ui.colors.danger,
+  },
+  validationText: {
+    color: ui.colors.danger,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
   },
   rankingLimitSyncRow: {
     width: '100%',
@@ -806,7 +1966,7 @@ const styles = StyleSheet.create({
   loadNoticeText: {
     flex: 1,
     color: colors.text,
-    fontFamily: "Outfit_500Medium",
+    fontFamily: 'Outfit_500Medium',
     fontSize: 12,
     lineHeight: 17,
   },
@@ -821,19 +1981,20 @@ const styles = StyleSheet.create({
   },
   retryActionText: {
     color: coreColor(colors.teal, 'primaryText'),
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 12,
   },
   controlLabel: {
     color: colors.text,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 13,
   },
   controlHint: {
     color: colors.muted,
-    fontFamily: "Outfit_400Regular",
+    fontFamily: 'Outfit_400Regular',
     fontSize: 11,
     marginTop: 1,
+    lineHeight: 15,
   },
   dropdown: {
     flexDirection: 'row',
@@ -849,7 +2010,7 @@ const styles = StyleSheet.create({
   },
   dropdownValue: {
     color: colors.text,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 12,
     marginTop: 2,
   },
@@ -861,7 +2022,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     color: colors.text,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 13,
   },
   publicLinkRow: {
@@ -880,7 +2041,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 9,
-    fontFamily: "Outfit_400Regular",
+    fontFamily: 'Outfit_400Regular',
     fontSize: 11,
   },
   copyLinkAction: {
@@ -895,7 +2056,7 @@ const styles = StyleSheet.create({
   },
   copyLinkText: {
     color: coreColor(colors.teal, 'primaryText'),
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 11,
   },
   actionBlock: {
@@ -903,36 +2064,106 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    gap: 8,
+    gap: 10,
   },
   blockTitle: {
     color: colors.muted,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 10,
     textTransform: 'uppercase',
     letterSpacing: 1.1,
-    marginBottom: 4,
+    marginBottom: 2,
+  },
+  unsavedBox: {
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: ui.colors.warningSoft,
+    borderWidth: 1,
+    borderColor: ui.colors.warning,
+    gap: 4,
+  },
+  unsavedTitle: {
+    color: ui.colors.warning,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 13,
+  },
+  unsavedList: {
+    color: colors.text,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  unsavedSub: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  syncedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 11,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  syncedText: {
+    flex: 1,
+    color: colors.muted,
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 12,
+  },
+  noticeBox: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 11,
+    borderWidth: 1,
+  },
+  noticeBoxSuccess: {
+    backgroundColor: ui.colors.successSoft,
+    borderColor: coreColor('#BBF7D0', 'border'),
+  },
+  noticeBoxError: {
+    backgroundColor: ui.colors.dangerSoft,
+    borderColor: ui.colors.danger,
+  },
+  noticeText: {
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  saveButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'stretch',
   },
   primaryAction: {
-    height: 44,
+    minHeight: 46,
     borderRadius: 13,
     backgroundColor: colors.teal,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 16,
     gap: 8,
     shadowColor: colors.teal,
     shadowOpacity: 0.16,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
   },
+  primaryActionDisabled: {
+    opacity: 0.5,
+  },
   primaryActionText: {
     color: ui.colors.onPrimary,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 13,
   },
   outlineAction: {
-    height: 44,
+    minHeight: 44,
     borderRadius: 13,
     backgroundColor: ui.colors.background,
     borderWidth: 1,
@@ -940,11 +2171,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 14,
     gap: 8,
   },
   outlineActionText: {
     color: coreColor(colors.teal, 'primaryText'),
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 13,
   },
   summaryBlock: {
@@ -958,70 +2190,559 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   summaryLabel: {
     color: colors.muted,
-    fontFamily: "Outfit_400Regular",
+    fontFamily: 'Outfit_400Regular',
     fontSize: 12,
   },
   summaryValue: {
     color: colors.text,
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 12,
   },
-  previewContainer: {
-    maxHeight: 360,
+
+  /* Spacious Preview (Draft) Styles */
+  previewHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBottom: 14,
+  },
+  previewTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  previewSubtitle: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 12,
+    marginTop: 4,
+    lineHeight: 17,
+  },
+  previewModeBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  previewModeBadgeDraft: {
+    backgroundColor: ui.colors.warningSoft,
+    borderColor: ui.colors.warning,
+  },
+  previewModeBadgeSynced: {
+    backgroundColor: ui.colors.infoSoft,
+    borderColor: colors.border,
+  },
+  previewModeBadgeText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+    letterSpacing: 0.5,
+  },
+  sourceSwitchGroup: {
+    flexDirection: 'row',
+    borderRadius: 11,
+    padding: 3,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 4,
+  },
+  sourceSwitchBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  sourceSwitchBtnActive: {
+    backgroundColor: colors.teal,
+  },
+  sourceSwitchText: {
+    color: colors.muted,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 12,
+  },
+  sourceSwitchTextActive: {
+    color: ui.colors.onPrimary,
+  },
+  simulatedBanner: {
+    padding: 14,
+    borderRadius: 13,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 10,
+    marginBottom: 14,
+  },
+  simulatedBannerTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  simulatedEyebrow: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+    letterSpacing: 1,
+  },
+  simulatedFestivalTitle: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 16,
+    marginTop: 2,
+  },
+  statusBannerPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 9,
+    backgroundColor: ui.colors.infoSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  statusBannerLabel: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+  },
+  statusBannerValue: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 12,
+  },
+  ruleChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  ruleChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: ui.colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  ruleChipText: {
+    color: colors.text,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 11,
+  },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 14,
+  },
+  kpiCard: {
+    flexGrow: 1,
+    flexBasis: 135,
+    minWidth: 130,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  kpiLabel: {
+    color: colors.muted,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  kpiValue: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 20,
+    marginTop: 4,
+  },
+  kpiValueMuted: {
+    color: colors.muted,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 13,
+  },
+  kpiSub: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  sectionTabsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  sectionTabBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sectionTabBtnActive: {
+    backgroundColor: colors.teal,
+    borderColor: colors.teal,
+  },
+  sectionTabText: {
+    color: colors.muted,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 12,
+  },
+  sectionTabTextActive: {
+    color: ui.colors.onPrimary,
+  },
+  previewSectionBlock: {
+    marginBottom: 16,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    gap: 8,
+  },
+  sectionHeadingTitle: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 15,
+  },
+  sectionHeadingSub: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  categoryStatCard: {
+    flexGrow: 1,
+    flexBasis: 230,
+    minWidth: 210,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: ui.colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 8,
+  },
+  categoryStatCardActive: {
+    borderColor: coreAlpha(coreColor('#0f766e', 'border'), 0.35),
+  },
+  categoryCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  categoryCodeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 7,
+    backgroundColor: colors.soft,
+  },
+  categoryCodeText: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11,
+  },
+  categoryNameText: {
+    flex: 1,
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 13,
+  },
+  categoryPointsText: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 13,
+  },
+  categoryNumbersRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  categoryBigCount: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 18,
+  },
+  categoryCountUnit: {
+    color: colors.muted,
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 12,
+  },
+  categoryMetaLine: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  categoryEntriesText: {
+    color: colors.text,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 11,
+  },
+  categoryPendingText: {
+    color: colors.muted,
+    fontFamily: 'Outfit_500Medium',
+    fontSize: 10,
+    marginTop: 2,
+  },
+  heldBackPill: {
+    marginTop: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: ui.colors.warningSoft,
+  },
+  heldBackPillText: {
+    color: ui.colors.warning,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+  },
+  progressTrack: {
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: ui.colors.background,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: colors.teal,
+  },
+
+  standingsTableWrap: {
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: ui.colors.background,
+    backgroundColor: ui.colors.surface,
+    overflow: 'hidden',
   },
-  previewContainerDesktop: {
-    maxHeight: 560,
-  },
-  previewContent: {
-    padding: 8,
-  },
-  previewRow: {
-    minHeight: 52,
+  standingsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 9,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: ui.colors.background,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
+  standingsTh: {
+    color: colors.muted,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  standingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  standingsRowMobile: {
+    flexWrap: 'wrap',
+  },
+  standingsRowTop: {
+    backgroundColor: coreAlpha(coreColor('#0f766e', 'overlay'), 0.03),
+  },
+  standingsRankCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   previewRank: {
-    width: 34,
-    height: 34,
+    minWidth: 36,
+    height: 32,
+    paddingHorizontal: 6,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.soft,
   },
+  previewRankGold: {
+    backgroundColor: ui.colors.warningSoft,
+  },
   previewRankText: {
     color: coreColor(colors.teal, 'primaryText'),
-    fontFamily: "Outfit_700Bold",
+    fontFamily: 'Outfit_700Bold',
     fontSize: 12,
+  },
+  rankDeltaText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
   },
   previewOrgName: {
     color: colors.text,
-    fontFamily: "Outfit_700Bold",
-    fontSize: 13,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 14,
+  },
+  standingsMeta: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  podiumRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  medalPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  medalPillText: {
+    color: colors.text,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 11,
+  },
+  gradesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  gradeChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
+    backgroundColor: colors.soft,
+  },
+  dimmedChip: {
+    opacity: 0.4,
+  },
+  gradeChipText: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11,
+  },
+  pointsCol: {
+    justifyContent: 'center',
   },
   previewPoints: {
     color: coreColor(colors.teal, 'primaryText'),
-    fontFamily: "Outfit_700Bold",
-    fontSize: 13,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 16,
+  },
+  pointsDeltaText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+    marginTop: 2,
   },
   previewEmpty: {
     textAlign: 'center',
-    padding: 22,
+    padding: 20,
     color: colors.muted,
-    fontFamily: "Outfit_400Regular",
+    fontFamily: 'Outfit_400Regular',
     fontSize: 13,
   },
+
+  itemsListScroll: {
+    maxHeight: 360,
+  },
+  itemPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: ui.colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: 7,
+  },
+  itemPreviewRowExcluded: {
+    opacity: 0.65,
+    backgroundColor: ui.colors.background,
+  },
+  itemOrderBadge: {
+    minWidth: 36,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: colors.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  itemOrderBadgeExcluded: {
+    backgroundColor: ui.colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  itemOrderText: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 11,
+  },
+  itemPreviewTitle: {
+    color: colors.text,
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 13,
+  },
+  itemPreviewMeta: {
+    color: colors.muted,
+    fontFamily: 'Outfit_400Regular',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  itemPreviewPoints: {
+    color: coreColor(colors.teal, 'primaryText'),
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 12,
+  },
+  itemStatePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  itemStateIncluded: {
+    backgroundColor: ui.colors.successSoft,
+    borderColor: coreColor('#BBF7D0', 'border'),
+  },
+  itemStateExcluded: {
+    backgroundColor: ui.colors.surface,
+    borderColor: colors.border,
+  },
+  itemStateText: {
+    fontFamily: 'Outfit_700Bold',
+    fontSize: 10,
+  },
+
   infoStrip: {
     marginTop: 20,
     padding: 16,
@@ -1046,7 +2767,7 @@ const styles = StyleSheet.create({
   infoText: {
     flex: 1,
     color: coreColor(colors.teal, 'primaryText'),
-    fontFamily: "Outfit_500Medium",
+    fontFamily: 'Outfit_500Medium',
     fontSize: 12,
     lineHeight: 18,
   },

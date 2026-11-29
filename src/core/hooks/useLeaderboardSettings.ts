@@ -58,6 +58,9 @@ export const useUpdateLeaderboardSettings = (tenantId: string, festivalId: strin
       queryClient.invalidateQueries({ queryKey: ['publicCandidateProfile'] });
       queryClient.invalidateQueries({ queryKey: ['unitProfile'] });
       queryClient.invalidateQueries({ queryKey: ['admin-item-results-filtered'] });
+      queryClient.invalidateQueries({ queryKey: ['category-trophy-mode'] });
+      queryClient.invalidateQueries({ queryKey: ['category-trophy-public'] });
+      queryClient.invalidateQueries({ queryKey: ['category-trophy-admin-public'] });
     },
   });
 };

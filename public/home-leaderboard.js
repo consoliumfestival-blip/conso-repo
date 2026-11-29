@@ -114,7 +114,7 @@ async function fetchStandings(force = false) {
     cache: 'no-store',
     credentials: 'omit',
     headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(20000),
   });
   if (!snapRes.ok) throw new Error('Standings unavailable');
   const data = await snapRes.json();

@@ -1719,7 +1719,7 @@
         cache: 'no-store',
         credentials: 'omit',
         headers: snapHeaders,
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(20000),
       });
       if (response.status === 304 && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
         if (id !== requestId) return;

@@ -25,8 +25,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const VERSION_EDGE_TTL_SECONDS = 5;
 const REVISION_DATA_EDGE_TTL_SECONDS = 300;
 const MAX_BROWSER_AGE_MS = 60_000;
-const RPC_PAGE_SIZE = 500;
-const RPC_MAX_ROWS = 10_000;
+const RPC_PAGE_SIZE = 1000;
+const RPC_MAX_ROWS = 25_000;
+const RPC_PAGE_CONCURRENCY = 4;
+const SUPABASE_FETCH_TIMEOUT_MS = 15_000;
 const pending = new Map<string, Promise<unknown>>();
 
 function disabledFlags(): PublicFlags {
@@ -92,7 +94,7 @@ async function supabaseGet<T>(env: Environment, path: string, body?: Record<stri
   const { url, key } = credentials(env);
   const response = await fetch(`${url}/rest/v1/${path}`, {
     method: body ? 'POST' : 'GET',
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS),
     headers: {
       apikey: key,
       Accept: 'application/json',
@@ -104,6 +106,34 @@ async function supabaseGet<T>(env: Environment, path: string, body?: Record<stri
   return response.json() as Promise<T>;
 }
 
+async function fetchRpcPage<T>(
+  url: string,
+  key: string,
+  path: string,
+  body: Record<string, unknown>,
+  limit: number,
+  offset: number,
+  includeExactCount: boolean,
+): Promise<{ page: T[]; total: number | null }> {
+  const separator = path.includes('?') ? '&' : '?';
+  const response = await fetch(`${url}/rest/v1/${path}${separator}limit=${limit}&offset=${offset}`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS),
+    headers: {
+      apikey: key,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(includeExactCount ? { Prefer: 'count=exact' } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Public data source returned ${response.status}`);
+  const total = includeExactCount ? parseContentRangeTotal(response.headers.get('Content-Range')) : null;
+  const page = await response.json() as unknown;
+  if (!Array.isArray(page)) throw new Error('Invalid public response');
+  return { page: page as T[], total };
+}
+
 async function supabaseGetPaged<T>(
   env: Environment,
   path: string,
@@ -112,40 +142,49 @@ async function supabaseGetPaged<T>(
   maxRows = RPC_MAX_ROWS,
 ): Promise<T[]> {
   const { url, key } = credentials(env);
-  const rows: T[] = [];
-  let expectedTotal: number | null = null;
+  const first = await fetchRpcPage<T>(url, key, path, body, pageSize, 0, true);
+  const rows: T[] = [...first.page];
+  const expectedTotal = first.total;
 
-  for (let offset = 0; ; offset += pageSize) {
-    const separator = path.includes('?') ? '&' : '?';
-    const response = await fetch(`${url}/rest/v1/${path}${separator}limit=${pageSize}&offset=${offset}`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(8_000),
-      headers: {
-        apikey: key,
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Prefer: 'count=exact',
-      },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) throw new Error(`Public data source returned ${response.status}`);
+  if (expectedTotal !== null) {
+    if (expectedTotal > maxRows) {
+      throw new Error('Public data exceeded maximum row guard');
+    }
+    if (rows.length >= expectedTotal) return rows;
+    if (first.page.length === 0) throw new Error('Public data response truncated');
 
-    const total = parseContentRangeTotal(response.headers.get('Content-Range'));
-    if (total !== null) expectedTotal = total;
-
-    const page = await response.json() as unknown;
-    if (!Array.isArray(page)) throw new Error('Invalid public response');
-    rows.push(...(page as T[]));
-
-    if (expectedTotal !== null) {
-      if (rows.length >= expectedTotal) break;
-      if (page.length === 0) throw new Error('Public data response truncated');
-    } else if (page.length < pageSize) {
-      break;
+    const effectivePageSize = Math.min(pageSize, first.page.length);
+    const offsets: number[] = [];
+    for (let offset = rows.length; offset < expectedTotal; offset += effectivePageSize) {
+      offsets.push(offset);
     }
 
+    for (let index = 0; index < offsets.length; index += RPC_PAGE_CONCURRENCY) {
+      const batch = offsets.slice(index, index + RPC_PAGE_CONCURRENCY);
+      const results = await Promise.all(
+        batch.map((offset) => fetchRpcPage<T>(url, key, path, body, effectivePageSize, offset, false)),
+      );
+      for (const result of results) {
+        rows.push(...result.page);
+      }
+    }
+
+    if (rows.length < expectedTotal) {
+      throw new Error('Public data response truncated');
+    }
+    return rows;
+  }
+
+  if (first.page.length < pageSize) return rows;
+  const effectivePageSize = first.page.length;
+  for (let offset = rows.length; ; offset += effectivePageSize) {
     if (rows.length >= maxRows) {
       throw new Error('Public data exceeded maximum row guard');
+    }
+    const next = await fetchRpcPage<T>(url, key, path, body, effectivePageSize, offset, false);
+    rows.push(...next.page);
+    if (next.page.length < effectivePageSize || next.page.length === 0) {
+      break;
     }
   }
 
@@ -219,8 +258,11 @@ async function loadContext(env: Environment, tenantId: string): Promise<PublicCo
 async function itemCodes(env: Environment, tenantId: string, festivalId: string, rows: any[]): Promise<Record<string, string>> {
   const ids = [...new Set(rows.map((row) => row.item_id).filter((id) => typeof id === 'string' && UUID.test(id)))];
   const codes: Record<string, string> = {};
+  const chunks: string[][] = [];
   for (let offset = 0; offset < ids.length; offset += 100) {
-    const chunk = ids.slice(offset, offset + 100);
+    chunks.push(ids.slice(offset, offset + 100));
+  }
+  const chunkResults = await Promise.all(chunks.map((chunk) => {
     const params = new URLSearchParams({
       select: 'id,item_code',
       id: `in.(${chunk.join(',')})`,
@@ -228,7 +270,9 @@ async function itemCodes(env: Environment, tenantId: string, festivalId: string,
       festival_id: `eq.${festivalId}`,
     });
     // The old public provider treats missing item codes as optional display data.
-    const items = await supabaseGet<any[]>(env, `items?${params}`).catch(() => []);
+    return supabaseGet<any[]>(env, `items?${params}`).catch(() => []);
+  }));
+  for (const items of chunkResults) {
     for (const item of items) codes[item.id] = item.item_code || '';
   }
   return codes;
@@ -268,15 +312,18 @@ async function loadSnapshot(env: Environment, tenantId: string, festivalId: stri
   const showResults = features.public_page && features.sections.results && settings?.is_public_visible === true;
   const showLeaderboard = showResults && features.public_leaderboard;
   const showTeamRoster = features.public_page && features.public_leaderboard && features.sections.results;
-  const [leaderboard, results, participantResults, schedules, teamRoster] = await Promise.all([
+  // get_public_participant_results_scoped projects the exact same rows as
+  // get_public_published_results_scoped(..., true), gated by features.sections.participant_results.
+  // Reusing `results` avoids fetching thousands of rows twice per snapshot rebuild.
+  const [leaderboard, results, schedules, teamRoster] = await Promise.all([
     showLeaderboard ? supabaseGet<any[]>(env, 'rpc/get_public_leaderboard_scoped', { p_tenant_id: tenantId, p_festival_id: festivalId }) : [],
     showResults ? supabaseGetPaged<any>(env, 'rpc/get_public_published_results_scoped', { p_tenant_id: tenantId, p_festival_id: festivalId, p_include_participant_details: true }) : [],
-    showResults && features.sections.participant_results ? supabaseGetPaged<any>(env, 'rpc/get_public_participant_results_scoped', { p_tenant_id: tenantId, p_festival_id: festivalId }) : [],
     features.sections.schedule ? supabaseGetPaged<any>(env, 'rpc/get_public_schedules_scoped', { p_tenant_id: tenantId, p_festival_id: festivalId }) : [],
     showTeamRoster ? supabaseGet<any[]>(env, 'rpc/get_public_team_roster_scoped', { p_tenant_id: tenantId, p_festival_id: festivalId }) : [],
   ]);
-  if (![leaderboard, results, participantResults, schedules, teamRoster].every(Array.isArray)) throw new Error('Invalid public response');
-  const codes = await itemCodes(env, tenantId, festivalId, [...results, ...participantResults]);
+  if (![leaderboard, results, schedules, teamRoster].every(Array.isArray)) throw new Error('Invalid public response');
+  const codes = await itemCodes(env, tenantId, festivalId, results);
+  const mappedResultRows = mappedResults(results, codes);
   const rosterIds = new Set(teamRoster.map((row) => row.organisation_id));
   const publishedById = new Map(leaderboard.map((row) => [row.organisation_id, row]));
   const standings = [
@@ -310,8 +357,8 @@ async function loadSnapshot(env: Environment, tenantId: string, festivalId: stri
       result_count: Number(row.result_count ?? 0),
       grace_marks_awarded: Number(row.grace_marks_awarded ?? 0),
     })),
-    results: mappedResults(results, codes),
-    participant_results: mappedResults(participantResults, codes),
+    results: mappedResultRows,
+    participant_results: showResults && features.sections.participant_results ? mappedResultRows : [],
     schedules: mappedSchedules(schedules),
   };
 }

@@ -24,7 +24,9 @@ export type PublicSnapshot = {
 };
 
 type PublicVersion = { tenant_id: string; revision: string | null; confirmed_at: number };
-const MAX_AGE_MS = 60_000;
+const MAX_AGE_MS = 120_000;
+const VERSION_POLL_INTERVAL_MS = 90_000;
+const VERSION_STALE_TIME_MS = 30_000;
 const GC_RETENTION_MS = 10 * 60_000;
 
 function readCachedBrowserSnapshot(tenantId?: string | null): PublicSnapshot | undefined {
@@ -96,9 +98,9 @@ export function usePublicSnapshot(tenantId?: string | null, enabled = true) {
       ? { tenant_id: tenantId!, revision: cachedSnap.revision ?? null, confirmed_at: Date.now() }
       : undefined,
     initialDataUpdatedAt: 0,
-    staleTime: 0,
+    staleTime: VERSION_STALE_TIME_MS,
     gcTime: GC_RETENTION_MS,
-    refetchInterval: 20_000,
+    refetchInterval: VERSION_POLL_INTERVAL_MS,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,

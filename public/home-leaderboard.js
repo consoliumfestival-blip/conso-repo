@@ -57,12 +57,24 @@ function getScope() {
   return { tenant, customTenant, festivalId };
 }
 
+const SNAP_VERSION_COOLDOWN_MS = 30_000;
+
 async function fetchStandings(force = false) {
   const { tenant, festivalId } = getScope();
   const snapStorageKey = `conso_pub_snap_v2:${tenant}:${festivalId || 'active'}`;
   const stored = readStoredSnapshot(snapStorageKey);
   if (!cachedSnapshot && stored?.data && stored.data.tenant_id === tenant) {
     cachedSnapshot = stored.data;
+  }
+  if (
+    !force
+    && cachedSnapshot
+    && cachedSnapshot.tenant_id === tenant
+    && cachedSnapshot.revision
+    && stored?.checkedAt
+    && (Date.now() - Number(stored.checkedAt)) < SNAP_VERSION_COOLDOWN_MS
+  ) {
+    return cachedSnapshot;
   }
 
   const verParams = new URLSearchParams({ tenant_id: tenant });
@@ -88,6 +100,11 @@ async function fetchStandings(force = false) {
   if (version.revision === null) {
     clearStoredSnapshot(snapStorageKey);
   } else if (!force && cachedSnapshot && cachedSnapshot.revision === version.revision) {
+    writeStoredSnapshot(snapStorageKey, {
+      etag: stored?.etag || null,
+      checkedAt: Date.now(),
+      data: cachedSnapshot,
+    });
     return cachedSnapshot;
   }
 
@@ -112,6 +129,7 @@ async function fetchStandings(force = false) {
   if (data.revision && data.features?.public_page === true) {
     writeStoredSnapshot(snapStorageKey, {
       etag: snapRes.headers.get('ETag') || null,
+      checkedAt: Date.now(),
       data,
     });
   } else {

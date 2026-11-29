@@ -185,7 +185,7 @@
     if (lightboxList.length <= 1) return;
     for (const offset of [-1, 1]) {
       const neighbor = lightboxList[(idx + offset + lightboxList.length) % lightboxList.length];
-      const src = neighbor?.cachedImage || neighbor?.image;
+      const src = neighbor?.image || neighbor?.thumb || neighbor?.cachedImage;
       if (src) {
         const pre = new Image();
         pre.src = src;
@@ -226,13 +226,13 @@
     const stage = el('div', 'lightbox__stage');
     const img = document.createElement('img');
     img.className = 'lightbox__img';
-    img.src = item.cachedImage || item.image || item.thumb;
+    img.src = item.image || item.thumb || item.cachedImage;
     img.alt = item.alt || `Media photo ${lightboxIdx + 1}`;
     img.decoding = 'async';
     img.onerror = () => {
-      if (!img.dataset.lbFallback && item.image && img.src !== item.image) {
+      if (!img.dataset.lbFallback && item.cachedImage && img.src !== item.cachedImage) {
         img.dataset.lbFallback = '1';
-        img.src = item.image;
+        img.src = item.cachedImage;
       }
     };
     stage.append(img);
@@ -594,13 +594,14 @@
         const posterBox = el('div', 'result-modal__poster-item');
         const img = document.createElement('img');
         img.className = 'result-modal__poster-img';
-        img.src = poster.cached_image_url || poster.image_url || poster.cached_thumb_url || poster.thumb_url;
+        img.src = poster.image_url || poster.thumb_url || poster.cached_image_url || poster.cached_thumb_url;
         img.alt = `${headingText} Result Poster`;
         img.decoding = 'async';
         img.onerror = () => {
-          if (!img.dataset.fallback && poster.image_url && img.src !== poster.image_url) {
+          const proxyFallback = poster.cached_image_url || poster.cached_thumb_url;
+          if (!img.dataset.fallback && proxyFallback && img.src !== proxyFallback) {
             img.dataset.fallback = '1';
-            img.src = poster.image_url;
+            img.src = proxyFallback;
           }
         };
 
@@ -704,15 +705,15 @@
         const leadPoster = matchedPosters[0];
         const thumbImg = document.createElement('img');
         thumbImg.className = 'result-card__poster-thumb';
-        thumbImg.src = leadPoster.cached_thumb_url || leadPoster.thumb_url || leadPoster.cached_image_url || leadPoster.image_url;
+        thumbImg.src = leadPoster.thumb_url || leadPoster.image_url || leadPoster.cached_thumb_url || leadPoster.cached_image_url;
         thumbImg.alt = `${heading} poster preview`;
         thumbImg.loading = 'lazy';
         thumbImg.decoding = 'async';
         thumbImg.onerror = () => {
-          const direct = leadPoster.thumb_url || leadPoster.image_url;
-          if (!thumbImg.dataset.fallback && direct && thumbImg.src !== direct) {
+          const proxyFallback = leadPoster.cached_thumb_url || leadPoster.cached_image_url;
+          if (!thumbImg.dataset.fallback && proxyFallback && thumbImg.src !== proxyFallback) {
             thumbImg.dataset.fallback = '1';
-            thumbImg.src = direct;
+            thumbImg.src = proxyFallback;
           }
         };
         const previewMeta = el('div', 'result-card__poster-meta');
@@ -1299,7 +1300,7 @@
         card.setAttribute('aria-label', item.title || `Open photo ${idx + 1}`);
 
         const img = document.createElement('img');
-        img.src = item.cached_thumb_url || item.thumb_url || item.cached_image_url || item.image_url;
+        img.src = item.thumb_url || item.image_url || item.cached_thumb_url || item.cached_image_url;
         img.alt = item.title || `Consoulium media photo ${idx + 1}`;
         img.decoding = 'async';
         if (idx < 6) {
@@ -1315,19 +1316,15 @@
         };
         img.addEventListener('load', markLoaded, { once: true });
         img.addEventListener('error', () => {
-          if (!img.dataset.fallbackStage && (item.cached_image_url || item.image_url)) {
-            const nextSrc = img.src === item.cached_thumb_url
-              ? (item.cached_image_url || item.thumb_url || item.image_url)
-              : item.image_url;
-            if (nextSrc && nextSrc !== img.src) {
-              img.dataset.fallbackStage = '1';
-              img.src = nextSrc;
-              return;
-            }
-          }
-          if (!img.dataset.directFallback && item.image_url && img.src !== item.image_url) {
-            img.dataset.directFallback = '1';
+          if (!img.dataset.fallbackStage && item.image_url && img.src !== item.image_url) {
+            img.dataset.fallbackStage = '1';
             img.src = item.image_url;
+            return;
+          }
+          const proxyFallback = item.cached_thumb_url || item.cached_image_url;
+          if (!img.dataset.proxyFallback && proxyFallback && img.src !== proxyFallback) {
+            img.dataset.proxyFallback = '1';
+            img.src = proxyFallback;
             return;
           }
           mediaCardMap.delete(key);
@@ -1495,6 +1492,17 @@
     try { sessionStorage.removeItem(key); } catch {}
   }
 
+  const SNAP_VERSION_COOLDOWN_MS = 30_000;
+  let resultPostersPromise = null;
+
+  function hydrateCachedResultPosters() {
+    if (page !== 'results' || resultPosters.length) return;
+    const cached = readBrowserCache(RESULT_POSTERS_STORAGE_KEY);
+    if (cached?.data && cached.data.tenant_id === tenant && Array.isArray(cached.data.items)) {
+      resultPosters = cached.data.items;
+    }
+  }
+
   async function fetchResultPosters(force = false, targetRevision = null) {
     if (page !== 'results') return;
     const cached = readBrowserCache(RESULT_POSTERS_STORAGE_KEY);
@@ -1508,48 +1516,57 @@
       }
     }
 
+    if (resultPostersPromise && !force) return resultPostersPromise;
+
     const posterParams = new URLSearchParams({ tenant_id: tenant, section: 'result' });
     if (festivalId) posterParams.set('festival_id', festivalId);
     const headers = { Accept: 'application/json' };
     if (!force && cached?.etag) headers['If-None-Match'] = cached.etag;
 
-    try {
-      const res = await fetch(`/api/public-media?${posterParams}`, {
-        cache: 'no-store',
-        credentials: 'omit',
-        headers,
-        signal: AbortSignal.timeout(10000),
-      });
-      if (res.status === 304 && cached?.data) {
-        writeBrowserCache(RESULT_POSTERS_STORAGE_KEY, {
-          ...cached,
-          revision: targetRevision ?? cached.revision ?? snapshot?.revision ?? null,
-          fetchedAt: Date.now(),
+    const run = (async () => {
+      try {
+        const res = await fetch(`/api/public-media?${posterParams}`, {
+          cache: 'no-store',
+          credentials: 'omit',
+          headers,
+          signal: AbortSignal.timeout(10000),
         });
-        resultPosters = Array.isArray(cached.data.items) ? cached.data.items : [];
+        if (res.status === 304 && cached?.data) {
+          writeBrowserCache(RESULT_POSTERS_STORAGE_KEY, {
+            ...cached,
+            revision: targetRevision ?? cached.revision ?? snapshot?.revision ?? null,
+            fetchedAt: Date.now(),
+          });
+          resultPosters = Array.isArray(cached.data.items) ? cached.data.items : [];
+          if (snapshot) render();
+          return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.tenant_id !== tenant) return;
+        const etag = res.headers.get('ETag') || null;
+        if (data.enabled === false) {
+          clearBrowserCache(RESULT_POSTERS_STORAGE_KEY);
+          resultPosters = [];
+        } else {
+          writeBrowserCache(RESULT_POSTERS_STORAGE_KEY, {
+            etag,
+            data,
+            revision: targetRevision ?? snapshot?.revision ?? null,
+            fetchedAt: Date.now(),
+          });
+          resultPosters = Array.isArray(data.items) ? data.items : [];
+        }
         if (snapshot) render();
-        return;
+      } catch {
+        // Keep result cards working cleanly even if poster lookup fails
+      } finally {
+        if (resultPostersPromise === run) resultPostersPromise = null;
       }
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.tenant_id !== tenant) return;
-      const etag = res.headers.get('ETag') || null;
-      if (data.enabled === false) {
-        clearBrowserCache(RESULT_POSTERS_STORAGE_KEY);
-        resultPosters = [];
-      } else {
-        writeBrowserCache(RESULT_POSTERS_STORAGE_KEY, {
-          etag,
-          data,
-          revision: targetRevision ?? snapshot?.revision ?? null,
-          fetchedAt: Date.now(),
-        });
-        resultPosters = Array.isArray(data.items) ? data.items : [];
-      }
-      if (snapshot) render();
-    } catch {
-      // Keep result cards working cleanly even if poster lookup fails
-    }
+    })();
+
+    resultPostersPromise = run;
+    return run;
   }
 
   async function refresh(force = false) {
@@ -1634,6 +1651,8 @@
         return;
       }
 
+      if (page === 'results') hydrateCachedResultPosters();
+
       const storedSnapEntry = readBrowserCache(SNAP_STORAGE_KEY);
       if (!snapshot && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
         snapshot = storedSnapEntry.data;
@@ -1641,6 +1660,19 @@
           updated.textContent = `Updated ${formatDate(storedSnapEntry.data.generated_at, { timeStyle: 'short' })}`;
         }
         render();
+      }
+
+      if (
+        !force
+        && !isHardReload
+        && snapshot
+        && snapshot.tenant_id === tenant
+        && snapshot.revision
+        && storedSnapEntry?.checkedAt
+        && (Date.now() - Number(storedSnapEntry.checkedAt)) < SNAP_VERSION_COOLDOWN_MS
+      ) {
+        if (page === 'results') void fetchResultPosters(false, snapshot.revision);
+        return;
       }
 
       const verRes = await fetch(`/api/public-version?tenant_id=${encodeURIComponent(tenant)}`, {
@@ -1666,7 +1698,12 @@
         clearBrowserCache(SNAP_STORAGE_KEY);
         clearBrowserCache(RESULT_POSTERS_STORAGE_KEY);
       } else if (!force && snapshot && snapshot.revision === version.revision) {
-        if (page === 'results') fetchResultPosters(false, version.revision);
+        writeBrowserCache(SNAP_STORAGE_KEY, {
+          etag: storedSnapEntry?.etag || null,
+          checkedAt: Date.now(),
+          data: snapshot,
+        });
+        if (page === 'results') void fetchResultPosters(false, version.revision);
         return;
       }
 
@@ -1687,11 +1724,16 @@
       if (response.status === 304 && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
         if (id !== requestId) return;
         snapshot = storedSnapEntry.data;
+        writeBrowserCache(SNAP_STORAGE_KEY, {
+          etag: storedSnapEntry.etag || null,
+          checkedAt: Date.now(),
+          data: storedSnapEntry.data,
+        });
         if (updated && storedSnapEntry.data.generated_at) {
           updated.textContent = `Updated ${formatDate(storedSnapEntry.data.generated_at, { timeStyle: 'short' })}`;
         }
         render();
-        if (page === 'results') fetchResultPosters(false, snapshot.revision);
+        if (page === 'results') void fetchResultPosters(false, snapshot.revision);
         return;
       }
       if (!response.ok) throw new Error('Data unavailable');
@@ -1708,6 +1750,7 @@
       if (sanitized.revision && sanitized.features?.public_page === true) {
         writeBrowserCache(SNAP_STORAGE_KEY, {
           etag: response.headers.get('ETag') || null,
+          checkedAt: Date.now(),
           data: sanitized,
         });
       } else {
@@ -1717,7 +1760,7 @@
         updated.textContent = `Updated ${formatDate(data.generated_at, { timeStyle: 'short' })}`;
       }
       render();
-      if (page === 'results') fetchResultPosters(force, sanitized.revision);
+      if (page === 'results') void fetchResultPosters(force, sanitized.revision);
     } catch {
       if (id !== requestId) return;
       if (!snapshot) {
@@ -1739,8 +1782,6 @@
       campusCategoryStatus = 'idle';
     }
     refresh(true);
-    if (page === 'results') fetchResultPosters(true, snapshot?.revision || null);
   });
   refresh();
-  if (page === 'results') fetchResultPosters(false, snapshot?.revision || null);
 })();

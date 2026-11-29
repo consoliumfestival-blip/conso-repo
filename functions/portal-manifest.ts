@@ -8,7 +8,7 @@ export async function onRequestGet({ request }: { request: Request }) {
   return new Response(JSON.stringify(manifest), {
     headers: {
       'Content-Type': 'application/manifest+json; charset=utf-8',
-      'Cache-Control': 'private, no-store, max-age=0',
+      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
       'X-Content-Type-Options': 'nosniff',
     },
   });

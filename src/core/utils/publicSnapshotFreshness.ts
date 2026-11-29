@@ -1,4 +1,4 @@
-const MAX_AGE_MS = 60_000;
+const MAX_AGE_MS = 120_000;
 const MAX_CLOCK_SKEW_MS = 30_000;
 
 export function readFreshPublicSnapshot<T extends {

@@ -16,6 +16,7 @@ import {
   ChevronDown,
   Copy,
   RefreshCw,
+  RotateCcw,
   Rocket,
   ShieldCheck,
 } from 'lucide-react-native';
@@ -41,6 +42,13 @@ const colors = {
   text: ui.colors.text,
   muted: ui.colors.textMuted,
   soft: ui.colors.infoSoft,
+};
+
+const parsePositiveInt = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (!/^[0-9]+$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
 
 const formatDateTime = (value: string | null) => {
@@ -98,7 +106,7 @@ export default function LeaderboardControlsPage() {
     tenant_id, 
     festivalId, 
     rankingMode, 
-    itemLimit && !isNaN(parseInt(itemLimit, 10)) ? parseInt(itemLimit, 10) : null,
+    parsePositiveInt(itemLimit),
     Boolean(tenant_id && festivalId && settingsQuery.isSuccess),
   );
 
@@ -123,78 +131,100 @@ export default function LeaderboardControlsPage() {
     }
   };
 
-  // Sync state with db loaded settings
-  React.useEffect(() => {
-    if (settings) {
-      setIsPublicVisible(settings.is_public_visible);
-      setAutoRefreshEnabled(settings.auto_refresh_enabled);
-      setAutoRefreshInterval(settings.auto_refresh_interval);
-      setShowRankMovement(settings.show_rank_movement);
-      setShowTimestamps(settings.show_timestamps);
-      setShowGradeSummary(settings.show_grade_summary);
-      setIsFrozen(settings.is_frozen);
-      setPreviewVisibility(settings.preview_visibility || 'draft');
-      setPosterEnabled(settings.poster_enabled);
-      setCertificateEnabled(settings.certificate_enabled);
-      setPosterTopCount(settings.poster_top_count || 3);
-      setShowIndividualRankings(settings.show_individual_rankings ?? true);
-      setShowCompetitionPointsGrades(settings.show_competition_points_grades ?? true);
-      setTeamPointStatus(settings.team_point_status || '');
-      setPublicFestivalName(settings.public_festival_name ?? activeFestival?.custom_name ?? '');
-      setRankingMode(settings.ranking_mode || 'ALL');
-      setItemLimit(settings.item_limit ? settings.item_limit.toString() : '');
-      setLimitPublicResults(settings.limit_public_results ?? false);
-    }
-  }, [settings, activeFestival?.custom_name]);
-
-  const buildSettingsPayload = (
-    overrides: Partial<LeaderboardSettings> = {},
-  ): Partial<LeaderboardSettings> => ({
-    is_public_visible: isPublicVisible,
-    auto_refresh_enabled: autoRefreshEnabled,
-    auto_refresh_interval: autoRefreshInterval,
-    show_rank_movement: showRankMovement,
-    show_timestamps: showTimestamps,
-    show_grade_summary: showGradeSummary,
-    is_frozen: isFrozen,
-    preview_visibility: previewVisibility,
-    poster_enabled: posterEnabled,
-    certificate_enabled: certificateEnabled,
-    poster_top_count: posterTopCount,
-    show_individual_rankings: showIndividualRankings,
-    show_competition_points_grades: showCompetitionPointsGrades,
-    team_point_status: teamPointStatus || null,
-    public_festival_name: publicFestivalName.trim() || null,
-    ranking_mode: rankingMode,
-    item_limit: itemLimit && !isNaN(parseInt(itemLimit, 10)) ? parseInt(itemLimit, 10) : null,
-    limit_public_results: limitPublicResults,
-    ...overrides,
-  });
-
-  const handleApplySettings = async () => {
-    if (!canEditSettings) {
-      alert('Leaderboard settings are not ready. Check the active festival and settings connection, then retry.');
-      return;
-    }
-    try {
-      await updateSettingsMutation.mutateAsync(buildSettingsPayload());
-      alert('Settings applied successfully!');
-    } catch (err: any) {
-      alert('Error updating settings: ' + err.message);
+  const hydrate = (saved: LeaderboardSettings | null) => {
+    if (saved) {
+      setIsPublicVisible(saved.is_public_visible);
+      setAutoRefreshEnabled(saved.auto_refresh_enabled);
+      setAutoRefreshInterval(saved.auto_refresh_interval);
+      setShowRankMovement(saved.show_rank_movement);
+      setShowTimestamps(saved.show_timestamps);
+      setShowGradeSummary(saved.show_grade_summary);
+      setIsFrozen(saved.is_frozen);
+      setPreviewVisibility(saved.preview_visibility || 'draft');
+      setPosterEnabled(saved.poster_enabled);
+      setCertificateEnabled(saved.certificate_enabled);
+      setPosterTopCount(saved.poster_top_count || 3);
+      setShowIndividualRankings(saved.show_individual_rankings ?? true);
+      setShowCompetitionPointsGrades(saved.show_competition_points_grades ?? true);
+      setTeamPointStatus(saved.team_point_status || '');
+      setPublicFestivalName(saved.public_festival_name ?? activeFestival?.custom_name ?? '');
+      setRankingMode(saved.ranking_mode || 'ALL');
+      setItemLimit(saved.item_limit ? saved.item_limit.toString() : '');
+      setLimitPublicResults(saved.limit_public_results ?? false);
+    } else {
+      setIsPublicVisible(false); setAutoRefreshEnabled(false); setAutoRefreshInterval(300);
+      setShowRankMovement(true); setShowTimestamps(true); setShowGradeSummary(true);
+      setIsFrozen(false); setPreviewVisibility('draft'); setPosterEnabled(true);
+      setCertificateEnabled(false); setPosterTopCount(3); setShowIndividualRankings(true);
+      setShowCompetitionPointsGrades(true); setTeamPointStatus('');
+      setPublicFestivalName(activeFestival?.custom_name ?? ''); setRankingMode('ALL');
+      setItemLimit(''); setLimitPublicResults(false);
     }
   };
 
-  const persistSetting = async (payload: Partial<LeaderboardSettings>) => {
-    if (!canEditSettings) {
-      alert('Leaderboard settings are not ready. Check the active festival and settings connection, then retry.');
-      return false;
+  const buildSettingsPayload = (): Partial<LeaderboardSettings> => ({
+    is_public_visible: isPublicVisible, auto_refresh_enabled: autoRefreshEnabled,
+    auto_refresh_interval: autoRefreshInterval, show_rank_movement: showRankMovement,
+    show_timestamps: showTimestamps, show_grade_summary: showGradeSummary,
+    is_frozen: isFrozen, preview_visibility: previewVisibility, poster_enabled: posterEnabled,
+    certificate_enabled: certificateEnabled, poster_top_count: posterTopCount,
+    show_individual_rankings: showIndividualRankings,
+    show_competition_points_grades: showCompetitionPointsGrades,
+    team_point_status: teamPointStatus.trim() || null,
+    public_festival_name: settings?.public_festival_name == null && publicFestivalName.trim() === (activeFestival?.custom_name ?? '').trim() ? null : publicFestivalName.trim() || null,
+    ranking_mode: rankingMode, item_limit: rankingMode === 'LIMITED' ? parsePositiveInt(itemLimit) : null,
+    limit_public_results: limitPublicResults,
+  });
+
+  const normalized = (saved: LeaderboardSettings | null) => ({
+    is_public_visible: saved?.is_public_visible ?? false,
+    auto_refresh_enabled: saved?.auto_refresh_enabled ?? false,
+    auto_refresh_interval: saved?.auto_refresh_interval ?? 300,
+    show_rank_movement: saved?.show_rank_movement ?? true,
+    show_timestamps: saved?.show_timestamps ?? true,
+    show_grade_summary: saved?.show_grade_summary ?? true,
+    is_frozen: saved?.is_frozen ?? false, preview_visibility: saved?.preview_visibility || 'draft',
+    poster_enabled: saved?.poster_enabled ?? true, certificate_enabled: saved?.certificate_enabled ?? false,
+    poster_top_count: saved?.poster_top_count || 3,
+    show_individual_rankings: saved?.show_individual_rankings ?? true,
+    show_competition_points_grades: saved?.show_competition_points_grades ?? true,
+    team_point_status: saved?.team_point_status?.trim() || null,
+    public_festival_name: (saved?.public_festival_name ?? activeFestival?.custom_name ?? '').trim() || null,
+    ranking_mode: saved?.ranking_mode || 'ALL',
+    item_limit: (saved?.ranking_mode || 'ALL') === 'LIMITED' ? saved?.item_limit ?? null : null,
+    limit_public_results: saved?.limit_public_results ?? false,
+  });
+  const [baseline, setBaseline] = useState<ReturnType<typeof normalized> | null>(null);
+  const draft = { ...buildSettingsPayload(), public_festival_name: publicFestivalName.trim() || activeFestival?.custom_name?.trim() || null };
+  const invalidLimit = rankingMode === 'LIMITED' && parsePositiveInt(itemLimit) === null;
+  const hasUnsavedChanges = baseline !== null && (invalidLimit || JSON.stringify(draft) !== JSON.stringify(baseline));
+  const dirtyRef = React.useRef(false);
+  dirtyRef.current = hasUnsavedChanges;
+  const hydratedFestivalRef = React.useRef<string | undefined>(undefined);
+  React.useEffect(() => {
+    if (!festivalId || !settingsQuery.isSuccess) return;
+    if (hydratedFestivalRef.current !== festivalId || !dirtyRef.current) {
+      hydrate(settings ?? null);
+      setBaseline(normalized(settings ?? null));
+      hydratedFestivalRef.current = festivalId;
+    }
+  // Hydrate only when the saved settings or festival changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [festivalId, settings, settingsQuery.isSuccess, activeFestival?.custom_name, hasUnsavedChanges]);
+
+  const handleApplySettings = async () => {
+    if (!canEditSettings || hydratedFestivalRef.current !== festivalId || updateSettingsMutation.isPending || !hasUnsavedChanges) return;
+    if (invalidLimit) {
+      alert('Enter a positive whole number for the item limit.');
+      return;
     }
     try {
-      await updateSettingsMutation.mutateAsync(buildSettingsPayload(payload));
-      return true;
+      const saved = await updateSettingsMutation.mutateAsync(buildSettingsPayload());
+      hydrate(saved);
+      setBaseline(normalized(saved));
+      alert('Settings saved successfully!');
     } catch (err: any) {
       alert('Error updating settings: ' + err.message);
-      return false;
     }
   };
 
@@ -241,8 +271,8 @@ export default function LeaderboardControlsPage() {
           )}
 
           <View
-            pointerEvents={canEditSettings ? 'auto' : 'none'}
-            style={!canEditSettings ? styles.settingsDisabled : undefined}
+            pointerEvents={canEditSettings && !updateSettingsMutation.isPending ? 'auto' : 'none'}
+            style={!canEditSettings || updateSettingsMutation.isPending ? styles.settingsDisabled : undefined}
           >
           <View style={[styles.controlList, isDesktop && styles.controlListDesktop]}>
             <View style={[styles.controlRow, isDesktop && styles.controlRowHalf]}>
@@ -252,12 +282,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={isPublicVisible}
-                onValueChange={async (value) => {
-                  const previous = isPublicVisible;
-                  setIsPublicVisible(value);
-                  const saved = await persistSetting({ is_public_visible: value });
-                  if (!saved) setIsPublicVisible(previous);
-                }}
+                onValueChange={setIsPublicVisible}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                 thumbColor={isPublicVisible ? colors.teal : ui.colors.surface}
@@ -271,12 +296,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={showIndividualRankings}
-                onValueChange={async (value) => {
-                  const previous = showIndividualRankings;
-                  setShowIndividualRankings(value);
-                  const saved = await persistSetting({ show_individual_rankings: value });
-                  if (!saved) setShowIndividualRankings(previous);
-                }}
+                onValueChange={setShowIndividualRankings}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#BAE6FD', 'primarySoft') }}
                 thumbColor={showIndividualRankings ? colors.cyan : ui.colors.surface}
@@ -310,12 +330,6 @@ export default function LeaderboardControlsPage() {
               <TextInput
                 value={publicFestivalName}
                 onChangeText={setPublicFestivalName}
-                onBlur={async () => {
-                  const fallbackName = activeFestival?.custom_name ?? '';
-                  if ((settings?.public_festival_name ?? fallbackName) !== publicFestivalName.trim()) {
-                    await persistSetting({ public_festival_name: publicFestivalName.trim() || null });
-                  }
-                }}
                 placeholder={activeFestival?.custom_name || 'e.g. Festival 2026'}
                 style={styles.textInput}
                 placeholderTextColor={colors.muted}
@@ -330,86 +344,36 @@ export default function LeaderboardControlsPage() {
                 <Text style={styles.controlHint}>Limit how many published items are included in the unit ranking</Text>
               </View>
               
-              <TouchableOpacity 
-                onPress={async () => {
-                  const prevMode = rankingMode;
-                  const prevLimit = itemLimit;
-                  setRankingMode('ALL');
-                  setItemLimit('');
-                  const saved = await persistSetting({ ranking_mode: 'ALL', item_limit: null });
-                  if (!saved) {
-                    setRankingMode(prevMode);
-                    setItemLimit(prevLimit);
-                  }
-                }}
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
+                onPress={() => { setRankingMode('ALL'); setItemLimit(''); }}
                 style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'ALL' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
               >
                 <Text style={styles.dropdownValue}>All Completed Items</Text>
               </TouchableOpacity>
               
-              <TouchableOpacity 
-                onPress={async () => {
-                  const prevMode = rankingMode;
-                  const prevLimit = itemLimit;
-                  setRankingMode('LIMITED');
-                  setItemLimit('5');
-                  const saved = await persistSetting({ ranking_mode: 'LIMITED', item_limit: 5 });
-                  if (!saved) {
-                    setRankingMode(prevMode);
-                    setItemLimit(prevLimit);
-                  }
-                }}
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
+                onPress={() => { setRankingMode('LIMITED'); setItemLimit('5'); }}
                 style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '5' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
               >
                 <Text style={styles.dropdownValue}>First 5 Completed Items</Text>
               </TouchableOpacity>
               
-              <TouchableOpacity 
-                onPress={async () => {
-                  const prevMode = rankingMode;
-                  const prevLimit = itemLimit;
-                  setRankingMode('LIMITED');
-                  setItemLimit('10');
-                  const saved = await persistSetting({ ranking_mode: 'LIMITED', item_limit: 10 });
-                  if (!saved) {
-                    setRankingMode(prevMode);
-                    setItemLimit(prevLimit);
-                  }
-                }}
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
+                onPress={() => { setRankingMode('LIMITED'); setItemLimit('10'); }}
                 style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '10' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
               >
                 <Text style={styles.dropdownValue}>First 10 Completed Items</Text>
               </TouchableOpacity>
               
-              <TouchableOpacity 
-                onPress={async () => {
-                  const prevMode = rankingMode;
-                  const prevLimit = itemLimit;
-                  setRankingMode('LIMITED');
-                  setItemLimit('15');
-                  const saved = await persistSetting({ ranking_mode: 'LIMITED', item_limit: 15 });
-                  if (!saved) {
-                    setRankingMode(prevMode);
-                    setItemLimit(prevLimit);
-                  }
-                }}
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
+                onPress={() => { setRankingMode('LIMITED'); setItemLimit('15'); }}
                 style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '15' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
               >
                 <Text style={styles.dropdownValue}>First 15 Completed Items</Text>
               </TouchableOpacity>
               
-              <TouchableOpacity 
-                onPress={async () => {
-                  const prevMode = rankingMode;
-                  const prevLimit = itemLimit;
-                  setRankingMode('LIMITED');
-                  setItemLimit('20');
-                  const saved = await persistSetting({ ranking_mode: 'LIMITED', item_limit: 20 });
-                  if (!saved) {
-                    setRankingMode(prevMode);
-                    setItemLimit(prevLimit);
-                  }
-                }}
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
+                onPress={() => { setRankingMode('LIMITED'); setItemLimit('20'); }}
                 style={[styles.dropdown, isDesktop && styles.rankingOptionDesktop, rankingMode === 'LIMITED' && itemLimit === '20' && { borderColor: colors.teal, backgroundColor: ui.colors.infoSoft }]}
               >
                 <Text style={styles.dropdownValue}>First 20 Completed Items</Text>
@@ -420,6 +384,7 @@ export default function LeaderboardControlsPage() {
                 <TextInput
                   style={[styles.textInput, { height: 32, paddingVertical: 0, width: 80, textAlign: 'center' }]}
                   placeholder="e.g. 12"
+                  editable={canEditSettings && !updateSettingsMutation.isPending}
                   keyboardType="numeric"
                   value={rankingMode === 'LIMITED' && !['5','10','15','20'].includes(itemLimit) ? itemLimit : ''}
                   onFocus={() => {
@@ -427,11 +392,6 @@ export default function LeaderboardControlsPage() {
                     if (['5','10','15','20'].includes(itemLimit)) setItemLimit('');
                   }}
                   onChangeText={setItemLimit}
-                  onBlur={async () => {
-                    if (rankingMode === 'LIMITED' && itemLimit && !isNaN(parseInt(itemLimit, 10))) {
-                      await persistSetting({ ranking_mode: 'LIMITED', item_limit: parseInt(itemLimit, 10) });
-                    }
-                  }}
                 />
               </View>
 
@@ -448,12 +408,7 @@ export default function LeaderboardControlsPage() {
                 </View>
                 <Switch
                   value={limitPublicResults}
-                  onValueChange={async (value) => {
-                    const previous = limitPublicResults;
-                    setLimitPublicResults(value);
-                    const saved = await persistSetting({ limit_public_results: value });
-                    if (!saved) setLimitPublicResults(previous);
-                  }}
+                  onValueChange={setLimitPublicResults}
                   disabled={updateSettingsMutation.isPending}
                   trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                   thumbColor={limitPublicResults ? colors.teal : ui.colors.surface}
@@ -470,11 +425,6 @@ export default function LeaderboardControlsPage() {
               <TextInput
                 value={teamPointStatus}
                 onChangeText={setTeamPointStatus}
-                onBlur={async () => {
-                  if (settings?.team_point_status !== teamPointStatus) {
-                    await persistSetting({ team_point_status: teamPointStatus || null });
-                  }
-                }}
                 placeholder="e.g. After 10 Results, Final Status"
                 style={styles.textInput}
                 placeholderTextColor={colors.muted}
@@ -489,12 +439,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={autoRefreshEnabled}
-                onValueChange={async (value) => {
-                  const previous = autoRefreshEnabled;
-                  setAutoRefreshEnabled(value);
-                  const saved = await persistSetting({ auto_refresh_enabled: value });
-                  if (!saved) setAutoRefreshEnabled(previous);
-                }}
+                onValueChange={setAutoRefreshEnabled}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#BAE6FD', 'primarySoft') }}
                 thumbColor={autoRefreshEnabled ? colors.cyan : ui.colors.surface}
@@ -502,7 +447,7 @@ export default function LeaderboardControlsPage() {
             </View>
 
             {autoRefreshEnabled && (
-              <TouchableOpacity 
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
                 onPress={() => {
                   const nextInterval = autoRefreshInterval === 60 ? 300 : autoRefreshInterval === 300 ? 900 : 60;
                   setAutoRefreshInterval(nextInterval);
@@ -526,19 +471,14 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={isFrozen}
-                onValueChange={async (value) => {
-                  const previous = isFrozen;
-                  setIsFrozen(value);
-                  const saved = await persistSetting({ is_frozen: value });
-                  if (!saved) setIsFrozen(previous);
-                }}
+                onValueChange={setIsFrozen}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#FCA5A5', 'primarySoft') }}
                 thumbColor={isFrozen ? coreColor('#EF4444', 'primary') : ui.colors.surface}
               />
             </View>
 
-            <TouchableOpacity 
+            <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
               onPress={() => {
                 setPreviewVisibility(previewVisibility === 'draft' ? 'public' : 'draft');
               }}
@@ -558,12 +498,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={showTimestamps}
-                onValueChange={async (value) => {
-                  const previous = showTimestamps;
-                  setShowTimestamps(value);
-                  const saved = await persistSetting({ show_timestamps: value });
-                  if (!saved) setShowTimestamps(previous);
-                }}
+                onValueChange={setShowTimestamps}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                 thumbColor={showTimestamps ? colors.teal : ui.colors.surface}
@@ -577,12 +512,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={showGradeSummary}
-                onValueChange={async (value) => {
-                  const previous = showGradeSummary;
-                  setShowGradeSummary(value);
-                  const saved = await persistSetting({ show_grade_summary: value });
-                  if (!saved) setShowGradeSummary(previous);
-                }}
+                onValueChange={setShowGradeSummary}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                 thumbColor={showGradeSummary ? colors.teal : ui.colors.surface}
@@ -596,12 +526,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={showCompetitionPointsGrades}
-                onValueChange={async (value) => {
-                  const previous = showCompetitionPointsGrades;
-                  setShowCompetitionPointsGrades(value);
-                  const saved = await persistSetting({ show_competition_points_grades: value });
-                  if (!saved) setShowCompetitionPointsGrades(previous);
-                }}
+                onValueChange={setShowCompetitionPointsGrades}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                 thumbColor={showCompetitionPointsGrades ? colors.teal : ui.colors.surface}
@@ -615,12 +540,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={posterEnabled}
-                onValueChange={async (value) => {
-                  const previous = posterEnabled;
-                  setPosterEnabled(value);
-                  const saved = await persistSetting({ poster_enabled: value });
-                  if (!saved) setPosterEnabled(previous);
-                }}
+                onValueChange={setPosterEnabled}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                 thumbColor={posterEnabled ? colors.teal : ui.colors.surface}
@@ -628,7 +548,7 @@ export default function LeaderboardControlsPage() {
             </View>
 
             {posterEnabled && (
-              <TouchableOpacity 
+              <TouchableOpacity disabled={!canEditSettings || updateSettingsMutation.isPending}
                 onPress={() => {
                   const nextCount = posterTopCount === 3 ? 5 : posterTopCount === 5 ? 10 : 3;
                   setPosterTopCount(nextCount);
@@ -650,12 +570,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <Switch
                 value={certificateEnabled}
-                onValueChange={async (value) => {
-                  const previous = certificateEnabled;
-                  setCertificateEnabled(value);
-                  const saved = await persistSetting({ certificate_enabled: value });
-                  if (!saved) setCertificateEnabled(previous);
-                }}
+                onValueChange={setCertificateEnabled}
                 disabled={updateSettingsMutation.isPending}
                 trackColor={{ false: coreColor('#CBD5E1', 'primarySoft'), true: coreColor('#99F6E4', 'primarySoft') }}
                 thumbColor={certificateEnabled ? colors.teal : ui.colors.surface}
@@ -665,14 +580,16 @@ export default function LeaderboardControlsPage() {
 
           <View style={styles.actionBlock}>
             <Text style={styles.blockTitle}>Settings Actions</Text>
+            {hasUnsavedChanges && <View style={{ padding: 12, borderRadius: 10, backgroundColor: ui.colors.warningSoft, borderWidth: 1, borderColor: ui.colors.warning }}><Text style={{ color: ui.colors.warning }}>You have unsaved changes. Public settings update only after you save.</Text></View>}
+            {hasUnsavedChanges && <TouchableOpacity onPress={() => { hydrate(settings ?? null); setBaseline(normalized(settings ?? null)); }} disabled={updateSettingsMutation.isPending} style={styles.outlineAction}><RotateCcw size={17} color={coreColor(colors.teal, 'primaryText')} /><Text style={styles.outlineActionText}>Discard Changes</Text></TouchableOpacity>}
             <TouchableOpacity 
               onPress={handleApplySettings} 
               style={[styles.primaryAction, updateSettingsMutation.isPending && { opacity: 0.7 }]}
-              disabled={updateSettingsMutation.isPending || !canEditSettings}
+              disabled={updateSettingsMutation.isPending || !canEditSettings || !hasUnsavedChanges}
             >
               <Rocket size={17} color={ui.colors.onPrimary} />
               <Text style={styles.primaryActionText}>
-                {updateSettingsMutation.isPending ? 'Applying...' : 'Apply Settings'}
+                {updateSettingsMutation.isPending ? 'Saving...' : 'Public Save'}
               </Text>
             </TouchableOpacity>
 
@@ -697,7 +614,7 @@ export default function LeaderboardControlsPage() {
               </View>
               <View style={styles.summaryLine}>
                 <Text style={styles.summaryLabel}>Visibility</Text>
-                <Text style={styles.summaryValue}>{isPublicVisible ? 'Live' : 'Paused'}</Text>
+                <Text style={styles.summaryValue}>{settings?.is_public_visible ? 'Live' : 'Paused'}{isPublicVisible !== (settings?.is_public_visible ?? false) ? ' (unsaved change)' : ''}</Text>
               </View>
               <View style={styles.summaryLine}>
                 <Text style={styles.summaryLabel}>Last update</Text>

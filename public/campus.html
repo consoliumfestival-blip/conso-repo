@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -317,12 +317,30 @@
         --icon-color: #93c5fd;
       }
 
+      .campus-card--individual {
+        --card-glow: rgba(139, 92, 246, 0.22);
+        --card-border: rgba(167, 139, 250, 0.5);
+        --card-shadow: rgba(109, 40, 217, 0.34);
+        --icon-bg: rgba(139, 92, 246, 0.18);
+        --icon-border: rgba(167, 139, 250, 0.42);
+        --icon-color: #c4b5fd;
+      }
+
+      .campus-card[hidden] {
+        display: none;
+      }
+
+      .campus-grid:has(.campus-card--individual:not([hidden])) {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
       @media (max-width: 900px) {
-        .campus-grid {
+        .campus-grid,
+        .campus-grid:has(.campus-card--individual:not([hidden])) {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
 
-        .campus-card--findme {
+        .campus-grid:not(:has(.campus-card--individual:not([hidden]))) .campus-card--findme {
           grid-column: 1 / -1;
           min-height: 0;
         }
@@ -424,6 +442,7 @@
           <div class="campus-hero__chips" aria-hidden="true">
             <span class="campus-chip"><i style="--dot:#E11D48"></i>Item Results</span>
             <span class="campus-chip"><i style="--dot:#10B981"></i>Team &amp; Category Standings</span>
+            <span class="campus-chip"><i style="--dot:#8B5CF6"></i>Individual Top 10</span>
             <span class="campus-chip"><i style="--dot:#2563EB"></i>Candidate Lookup</span>
           </div>
         </section>
@@ -463,6 +482,23 @@
             </div>
           </a>
 
+          <a class="campus-card campus-card--individual" href="/individual?tenant_id=73ee92f3-d795-43eb-997e-380e52856424" data-nav-label="Individual" data-individual-nav="1" hidden>
+            <div class="campus-card__head">
+              <span class="campus-card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </span>
+              <span class="campus-card__tag">Top 10</span>
+            </div>
+            <div class="campus-card__body">
+              <h2>Individual</h2>
+              <p>Category toppers (Top 3 &middot; tap for Top 10) across Campus events.</p>
+            </div>
+            <div class="campus-card__foot">
+              <span>View individual</span>
+              <span class="campus-card__arrow" aria-hidden="true">&rarr;</span>
+            </div>
+          </a>
+
           <a class="campus-card campus-card--findme" href="/candidate-search?tenant_id=73ee92f3-d795-43eb-997e-380e52856424" data-nav-label="Find Me">
             <div class="campus-card__head">
               <span class="campus-card__icon" aria-hidden="true">
@@ -482,6 +518,38 @@
         </nav>
       </main>
     </div>
+    <script>
+      (() => {
+        const CAMPUS_TENANT = '73ee92f3-d795-43eb-997e-380e52856424';
+        const CACHE_KEY = 'conso_pub_snap_v2:' + CAMPUS_TENANT + ':active';
+        const sync = (data) => {
+          const enabled = data?.features?.public_page === true
+            && data?.features?.public_leaderboard === true
+            && data?.features?.sections?.results === true
+            && data?.settings?.is_public_visible === true
+            && (data?.settings?.show_individual_rankings === true || data?.settings?.show_category_top_scorers === true);
+          if (typeof window.__consoSetIndividualNavVisible === 'function') {
+            window.__consoSetIndividualNavVisible(enabled);
+          } else {
+            document.querySelectorAll('[data-individual-nav]').forEach((node) => {
+              node.hidden = !enabled;
+            });
+          }
+        };
+        try {
+          const cached = localStorage.getItem(CACHE_KEY);
+          if (cached) sync(JSON.parse(cached));
+        } catch {}
+        fetch('/api/public-snapshot?tenant_id=' + encodeURIComponent(CAMPUS_TENANT), {
+          cache: 'no-store',
+          credentials: 'omit',
+        }).then((res) => (res.ok ? res.json() : null)).then((data) => {
+          if (!data) return;
+          sync(data);
+          try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch {}
+        }).catch(() => {});
+      })();
+    </script>
     <script src="/festival-subpage-shell.js?v=20261130a" defer></script>
     <script src="/festival-cursor.js?v=20261127d" defer></script>
   </body>

@@ -260,6 +260,10 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(shellJs, /__consoSetIndividualNavVisible/);
   assert.match(shellJs, /data-individual-nav/);
 
+  const campusHtml = fs.readFileSync(path.join(root, 'public/campus.html'), 'utf8');
+  assert.match(campusHtml, /campus-card--individual/);
+  assert.match(campusHtml, /\/individual\?tenant_id=73ee92f3-d795-43eb-997e-380e52856424/);
+
   assert.match(candidateTsx, /show_candidate_points_grades === true/);
   assert.match(candidateTsx, /Individual Points/);
   assert.match(candidateTsx, /Grades Earned/);

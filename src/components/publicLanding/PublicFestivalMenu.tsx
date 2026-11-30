@@ -617,7 +617,7 @@ export function PublicFestivalMenu({
               <div class="conso-pm-chips">${chipsHtml}</div>
             </div>
             <div class="conso-pm-event">
-              <span class="conso-pm-eyebrow">Ayatic Codex · 5th Edition</span>
+              <span class="conso-pm-eyebrow">Consoulium 2k26 · Ayatic Codex</span>
               <strong class="conso-pm-date">26 – 29 Nov 2026</strong>
               <span class="conso-pm-venue">Bukhari Campus, Kondotty</span>
             </div>

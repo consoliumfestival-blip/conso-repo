@@ -166,7 +166,7 @@
             <div class="sub-drawer__chips">${quickChipsHtml}</div>
           </div>
           ${isCampus ? '' : `<div class="sub-drawer__event">
-            <span class="sub-drawer__eyebrow">Ayatic Codex · 5th Edition</span>
+            <span class="sub-drawer__eyebrow">Consoulium 2k26 · Ayatic Codex</span>
             <strong class="sub-drawer__date">26 – 29 Nov 2026</strong>
             <span class="sub-drawer__venue">Bukhari Campus, Kondotty</span>
           </div>`}

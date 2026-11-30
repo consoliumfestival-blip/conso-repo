@@ -533,5 +533,20 @@ test('main domain root routes to /explore, /login stays auth entry, and Find Me 
   assert.match(candidateSearch, /CAMPUS_TENANT_ID/);
 });
 
+test('public metadata and content contain no 5th edition references', () => {
+  const files = [
+    'public/festival-content.json',
+    'public/festival-subpage-shell.js',
+    'src/components/publicLanding/PublicFestivalMenu.tsx',
+    'public/assets/index-conso26v2.js',
+    'public/assets/RouteLink-conso26v2.js',
+  ];
+  for (const rel of files) {
+    const content = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.doesNotMatch(content, /5th\s*(annual\s*)?edition|fifth\s*edition/i, `${rel} must not mention 5th edition`);
+  }
+});
+
+
 
 

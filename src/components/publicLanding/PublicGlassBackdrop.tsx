@@ -106,7 +106,13 @@ export function getPublicRankBadgeStyle(rank: number | null) {
 const BG_COLORS = ['#FFFFFF', '#FAFBFD', '#F4F7FC', '#FFFFFF'] as const;
 const BG_LOCATIONS = [0, 0.38, 0.72, 1] as const;
 
-export function PublicGlassBackdrop({ children }: { children: React.ReactNode }) {
+export function PublicGlassBackdrop({
+  children,
+  teamColorRgb,
+}: {
+  children: React.ReactNode;
+  teamColorRgb?: string | null;
+}) {
   return (
     <View style={styles.root}>
       <LinearGradient
@@ -116,36 +122,82 @@ export function PublicGlassBackdrop({ children }: { children: React.ReactNode })
       />
       <View pointerEvents="none" style={styles.atmosphereLayer}>
         {Platform.OS === 'web' ? (
+          teamColorRgb ? (
+            <>
+              <View
+                style={
+                  [
+                    StyleSheet.absoluteFillObject,
+                    {
+                      backgroundImage: [
+                        `radial-gradient(92% 46% at 50% 102%, rgba(${teamColorRgb}, 0.26) 0%, rgba(${teamColorRgb}, 0.10) 52%, transparent 82%)`,
+                        `radial-gradient(56% 32% at 12% 94%, rgba(${teamColorRgb}, 0.14) 0%, transparent 72%)`,
+                        `radial-gradient(52% 28% at 88% 6%, rgba(${teamColorRgb}, 0.07) 0%, transparent 70%)`,
+                        `linear-gradient(180deg, rgba(255, 255, 255, 0) 42%, rgba(${teamColorRgb}, 0.08) 76%, rgba(${teamColorRgb}, 0.20) 100%)`,
+                      ].join(', '),
+                    } as any,
+                  ] as any
+                }
+              />
+              <View
+                style={
+                  [
+                    StyleSheet.absoluteFillObject,
+                    {
+                      backgroundColor: 'rgba(255, 255, 255, 0.54)',
+                      backdropFilter: 'blur(26px) saturate(1.22)',
+                      WebkitBackdropFilter: 'blur(26px) saturate(1.22)',
+                    } as any,
+                  ] as any
+                }
+              />
+            </>
+          ) : (
+            <>
+              <View
+                style={
+                  [
+                    StyleSheet.absoluteFillObject,
+                    {
+                      backgroundImage: [
+                        'linear-gradient(90deg, rgba(15, 23, 42, 0.032) 1px, transparent 1px)',
+                        'linear-gradient(rgba(15, 23, 42, 0.032) 1px, transparent 1px)',
+                      ].join(', '),
+                      backgroundSize: '56px 56px',
+                    } as any,
+                  ] as any
+                }
+              />
+              <View
+                style={
+                  [
+                    StyleSheet.absoluteFillObject,
+                    {
+                      backgroundImage: [
+                        'radial-gradient(56% 36% at 14% 8%, rgba(109, 40, 217, 0.08) 0%, transparent 72%)',
+                        'radial-gradient(52% 34% at 88% 10%, rgba(37, 99, 235, 0.08) 0%, transparent 72%)',
+                        'radial-gradient(48% 32% at 84% 86%, rgba(16, 185, 129, 0.075) 0%, transparent 72%)',
+                        'radial-gradient(46% 30% at 12% 84%, rgba(225, 29, 72, 0.06) 0%, transparent 72%)',
+                        'radial-gradient(42% 28% at 50% 48%, rgba(245, 158, 11, 0.045) 0%, transparent 72%)',
+                      ].join(', '),
+                    } as any,
+                  ] as any
+                }
+              />
+            </>
+          )
+        ) : teamColorRgb ? (
           <>
-            <View
-              style={
-                [
-                  StyleSheet.absoluteFillObject,
-                  {
-                    backgroundImage: [
-                      'linear-gradient(90deg, rgba(15, 23, 42, 0.032) 1px, transparent 1px)',
-                      'linear-gradient(rgba(15, 23, 42, 0.032) 1px, transparent 1px)',
-                    ].join(', '),
-                    backgroundSize: '56px 56px',
-                  } as any,
-                ] as any
-              }
+            <LinearGradient
+              colors={['rgba(255, 255, 255, 0)', `rgba(${teamColorRgb}, 0.16)`]}
+              locations={[0.45, 1]}
+              style={StyleSheet.absoluteFillObject}
             />
             <View
-              style={
-                [
-                  StyleSheet.absoluteFillObject,
-                  {
-                    backgroundImage: [
-                      'radial-gradient(56% 36% at 14% 8%, rgba(109, 40, 217, 0.08) 0%, transparent 72%)',
-                      'radial-gradient(52% 34% at 88% 10%, rgba(37, 99, 235, 0.08) 0%, transparent 72%)',
-                      'radial-gradient(48% 32% at 84% 86%, rgba(16, 185, 129, 0.075) 0%, transparent 72%)',
-                      'radial-gradient(46% 30% at 12% 84%, rgba(225, 29, 72, 0.06) 0%, transparent 72%)',
-                      'radial-gradient(42% 28% at 50% 48%, rgba(245, 158, 11, 0.045) 0%, transparent 72%)',
-                    ].join(', '),
-                  } as any,
-                ] as any
-              }
+              style={[
+                StyleSheet.absoluteFillObject,
+                { backgroundColor: 'rgba(255, 255, 255, 0.45)' },
+              ]}
             />
           </>
         ) : (

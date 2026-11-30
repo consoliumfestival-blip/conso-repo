@@ -17,6 +17,7 @@ const {
   buildCategoryTopScorers,
 } = require('../src/core/utils/publicIndividualRankings.ts');
 const { sortCandidatePublishedResults } = require('../src/core/utils/candidateResultSort.ts');
+const { resolveCandidateTeamTheme } = require('../src/core/utils/candidateTeamTheme.ts');
 const { onRequestGet } = require('../functions/api/public-snapshot.ts');
 
 let PGlite = null;
@@ -499,4 +500,20 @@ test('candidate published results sort ranks first (1st/2nd/3rd), then grades (A
   assert.doesNotMatch(curtainJs, /conso-curtain__word|conso-curtain__clip|inferLabel|setWord/);
   assert.match(curtainJs, /conso-curtain__band/);
 });
+
+test('candidate profile resolves team colors for white-glass + bottom team gradient backdrop', () => {
+  assert.equal(resolveCandidateTeamTheme(null), null);
+  assert.equal(resolveCandidateTeamTheme('LA-COSMIX')?.hex, '#6D28D9');
+  assert.equal(resolveCandidateTeamTheme('AL COGNIX')?.hex, '#E11D48');
+  assert.equal(resolveCandidateTeamTheme('EL-CLARIX')?.hex, '#2563EB');
+  assert.equal(resolveCandidateTeamTheme('LO-GLIFIX')?.hex, '#10B981');
+  assert.equal(resolveCandidateTeamTheme('DER-ZENIX')?.hex, '#F59E0B');
+
+  const candidateTsx = fs.readFileSync(path.join(root, 'src/app/candidate/[slug].tsx'), 'utf8');
+  const backdropTsx = fs.readFileSync(path.join(root, 'src/components/publicLanding/PublicGlassBackdrop.tsx'), 'utf8');
+  assert.match(candidateTsx, /teamColorRgb=\{teamTheme\?\.rgb\}/);
+  assert.match(candidateTsx, /premiumCardShadow/);
+  assert.match(backdropTsx, /teamColorRgb\?: string \| null/);
+});
+
 

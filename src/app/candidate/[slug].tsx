@@ -54,8 +54,26 @@ import {
   writePinnedCandidate,
 } from '../../core/utils/candidateWebPush';
 import { sortCandidatePublishedResults } from '../../core/utils/candidateResultSort';
+import { resolveCandidateTeamTheme } from '../../core/utils/candidateTeamTheme';
 
 const nativeFont = (fontFamily: string) => ({ fontFamily });
+
+const premiumCardShadow = (accentRgb?: string | null) =>
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(22px) saturate(1.3)',
+        WebkitBackdropFilter: 'blur(22px) saturate(1.3)',
+        boxShadow: accentRgb
+          ? `0 22px 48px -22px rgba(${accentRgb}, 0.24), 0 12px 28px -16px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 1)`
+          : '0 20px 44px -22px rgba(15, 23, 42, 0.18), 0 8px 20px -10px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 1)',
+      } as any)
+    : {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.10,
+        shadowRadius: 20,
+        elevation: 6,
+      };
 
 const formatDate = (value: string | null) => {
   if (!value) return 'Published';
@@ -268,6 +286,11 @@ export default function PublicCandidateProfileScreen() {
     [candidate?.published_results],
   );
 
+  const teamTheme = useMemo(
+    () => resolveCandidateTeamTheme(candidate?.profile?.organisation_name),
+    [candidate?.profile?.organisation_name],
+  );
+
   if (isStandalone && loggedOutInApp) {
     return (
       <CandidateStandaloneLogin
@@ -356,7 +379,7 @@ export default function PublicCandidateProfileScreen() {
   const { profile, participated_items } = candidate;
 
   return (
-    <PublicGlassBackdrop>
+    <PublicGlassBackdrop teamColorRgb={teamTheme?.rgb}>
       <Head>
         <title>{profile.name} · Consoulium 2k26</title>
       </Head>
@@ -372,30 +395,46 @@ export default function PublicCandidateProfileScreen() {
       >
         <View style={styles.topNavRow}>
           {isStandalone ? (
-            <View style={[styles.brandPill, webGlassSurface(16)]}>
+            <View style={[styles.brandPill, premiumCardShadow()]}>
               <Image source={require('@/assets/images/consolium-crest.png')} resizeMode="contain" accessibilityLabel="Consolium logo" style={styles.brandLogo} />
               <Text style={styles.brandLabel}>CONSOULIUM 2K26</Text>
             </View>
           ) : (
-            <TouchableOpacity onPress={handleBack} style={[styles.topBack, webGlassSurface(16)]}>
+            <TouchableOpacity onPress={handleBack} style={[styles.topBack, premiumCardShadow()]}>
               <ArrowLeft size={16} color={PUBLIC_GLASS_THEME.ink} />
               <Text style={styles.topBackText}>Back to Portal</Text>
             </TouchableOpacity>
           )}
           {isStandalone ? (
-            <TouchableOpacity onPress={handleLogout} style={[styles.logoutButton, webGlassSurface(16)]}>
+            <TouchableOpacity onPress={handleLogout} style={[styles.logoutButton, premiumCardShadow()]}>
               <LogOut size={15} color={PUBLIC_GLASS_THEME.redText} />
               <Text style={styles.logoutButtonText}>Log out</Text>
             </TouchableOpacity>
           ) : (
-            <View style={[styles.brandPill, webGlassSurface(16)]}>
+            <View style={[styles.brandPill, premiumCardShadow()]}>
               <Image source={require('@/assets/images/consolium-crest.png')} resizeMode="contain" accessibilityLabel="Consolium logo" style={styles.brandLogo} />
               <Text style={styles.brandLabel}>CONSOULIUM 2K26</Text>
             </View>
           )}
         </View>
 
-        <View style={[styles.hero, webGlassSurface(20)]}>
+        <View
+          style={[
+            styles.hero,
+            premiumCardShadow(teamTheme?.rgb),
+            teamTheme
+              ? {
+                  borderColor: teamTheme.softBorder,
+                  backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                  ...(Platform.OS === 'web'
+                    ? {
+                        backgroundImage: `linear-gradient(135deg, rgba(255, 255, 255, 0.97) 0%, rgba(255, 255, 255, 0.90) 58%, rgba(${teamTheme.rgb}, 0.08) 100%)`,
+                      } as any
+                    : {}),
+                }
+              : null,
+          ]}
+        >
           <FestivalAccentBar height={4} />
           <View style={[styles.heroBody, isDesktop && styles.heroBodyDesktop]}>
             <View style={styles.heroMain}>
@@ -415,9 +454,22 @@ export default function PublicCandidateProfileScreen() {
                     </View>
                   ) : null}
                   {profile.organisation_name ? (
-                    <View style={styles.metaPillUnit}>
-                      <Building2 size={14} color={PUBLIC_GLASS_THEME.amberText} />
-                      <Text style={styles.metaPillUnitText} numberOfLines={1}>
+                    <View
+                      style={[
+                        styles.metaPillUnit,
+                        teamTheme
+                          ? { backgroundColor: teamTheme.softBg, borderColor: teamTheme.softBorder }
+                          : null,
+                      ]}
+                    >
+                      <Building2 size={14} color={teamTheme ? teamTheme.inkText : PUBLIC_GLASS_THEME.amberText} />
+                      <Text
+                        style={[
+                          styles.metaPillUnitText,
+                          teamTheme ? { color: teamTheme.inkText } : null,
+                        ]}
+                        numberOfLines={1}
+                      >
                         {profile.organisation_name}
                       </Text>
                     </View>
@@ -438,7 +490,7 @@ export default function PublicCandidateProfileScreen() {
         />
 
         {scoreDisclosure.enabled ? (
-          <View style={[styles.scoreSummaryCard, webGlassSurface(18)]}>
+          <View style={[styles.scoreSummaryCard, premiumCardShadow()]}>
             <View style={styles.scoreSummaryLeft}>
               <View style={styles.scoreSummaryIcon}>
                 <Sparkles size={19} color={PUBLIC_GLASS_THEME.blueText} />
@@ -483,9 +535,9 @@ export default function PublicCandidateProfileScreen() {
                   style={[
                     styles.statCard,
                     styles.statCardDesktop,
-                    webGlassSurface(18),
+                    premiumCardShadow(),
                     {
-                      backgroundColor: stat.bg,
+                      backgroundColor: 'rgba(255, 255, 255, 0.92)',
                       borderColor: stat.border,
                       ...(Platform.OS === 'web' ? { backgroundImage: stat.cardGradient } as any : {}),
                     },
@@ -512,9 +564,9 @@ export default function PublicCandidateProfileScreen() {
                       style={[
                         styles.statCard,
                         styles.statCardMobileHalf,
-                        webGlassSurface(18),
+                        premiumCardShadow(),
                         {
-                          backgroundColor: stat.bg,
+                          backgroundColor: 'rgba(255, 255, 255, 0.92)',
                           borderColor: stat.border,
                           ...(Platform.OS === 'web' ? { backgroundImage: stat.cardGradient } as any : {}),
                         },
@@ -540,9 +592,9 @@ export default function PublicCandidateProfileScreen() {
                       style={[
                         styles.statCard,
                         styles.statCardMobileThird,
-                        webGlassSurface(18),
+                        premiumCardShadow(),
                         {
-                          backgroundColor: stat.bg,
+                          backgroundColor: 'rgba(255, 255, 255, 0.92)',
                           borderColor: stat.border,
                           ...(Platform.OS === 'web' ? { backgroundImage: stat.cardGradient } as any : {}),
                         },
@@ -568,7 +620,7 @@ export default function PublicCandidateProfileScreen() {
             style={[
               styles.sectionCard,
               styles.sectionCardGreen,
-              webGlassSurface(18),
+              premiumCardShadow(),
               isDesktop ? { flex: 1 } : styles.sectionCardFull,
               !isDesktop && !mobileParticipatedOpen && styles.sectionCardShrunk,
             ]}
@@ -641,7 +693,7 @@ export default function PublicCandidateProfileScreen() {
             style={[
               styles.sectionCard,
               styles.sectionCardPurple,
-              webGlassSurface(18),
+              premiumCardShadow(),
               isDesktop ? { flex: 1 } : styles.sectionCardFull,
               !isDesktop && !mobileResultsOpen && styles.sectionCardShrunk,
             ]}
@@ -1148,16 +1200,16 @@ const styles = StyleSheet.create({
   },
   sectionCardGreen: {
     borderColor: PUBLIC_GLASS_THEME.greenBorder,
-    backgroundColor: PUBLIC_GLASS_THEME.greenSoft,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     ...(Platform.OS === 'web'
-      ? { backgroundImage: 'linear-gradient(155deg, rgba(16, 185, 129, 0.10), rgba(255, 255, 255, 0.84))' } as any
+      ? { backgroundImage: 'linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(16, 185, 129, 0.06))' } as any
       : {}),
   },
   sectionCardPurple: {
     borderColor: PUBLIC_GLASS_THEME.purpleBorder,
-    backgroundColor: PUBLIC_GLASS_THEME.purpleSoft,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     ...(Platform.OS === 'web'
-      ? { backgroundImage: 'linear-gradient(155deg, rgba(109, 40, 217, 0.10), rgba(37, 99, 235, 0.06), rgba(255, 255, 255, 0.84))' } as any
+      ? { backgroundImage: 'linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(109, 40, 217, 0.06))' } as any
       : {}),
   },
   sectionCardRed: {

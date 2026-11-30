@@ -1257,7 +1257,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   scoreSummaryCard: {
-    marginBottom: 16,
+    marginTop: 18,
     padding: 18,
     borderRadius: 22,
     borderWidth: 1,

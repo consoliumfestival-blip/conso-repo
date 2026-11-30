@@ -280,6 +280,14 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(pagesCss, /opacity:\s*0\.16/);
   assert.match(pagesJs, /--topper-cols/);
   assert.match(pagesJs, /topper-row__toggle/);
+
+  assert.match(candidateTsx, /compactSectionsRow/);
+  assert.match(candidateTsx, /mobileParticipatedOpen/);
+  assert.match(candidateTsx, /mobileResultsOpen/);
+
+  const appControls = fs.readFileSync(path.join(root, 'src/components/publicLanding/CandidateAppControls.tsx'), 'utf8');
+  assert.doesNotMatch(appControls, /styles\.bannerRow/);
+  assert.match(appControls, /styles\.modalNotifyBtn/);
 });
 
 test('SQL migration 20261130090000 executes cleanly in PostgreSQL and enforces all 6 independent gates', { skip: !PGlite }, async () => {

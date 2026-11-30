@@ -86,7 +86,7 @@ export function CandidateAppBanner({
   }, []);
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || isStandalone || isAppInstalled) {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || isStandalone || (isAppInstalled && pushStatus?.subscribed)) {
       return undefined;
     }
     try {
@@ -99,7 +99,7 @@ export function CandidateAppBanner({
       setShowInstallPopup(true);
     }, 1500);
     return () => clearTimeout(timer);
-  }, [isStandalone, isAppInstalled, slug]);
+  }, [isStandalone, isAppInstalled, pushStatus?.subscribed, slug]);
 
   useEffect(() => {
     let active = true;
@@ -129,7 +129,6 @@ export function CandidateAppBanner({
           (window as any).__candidatePortalInstallEvent = null;
           setInstallEvent(null);
           setIsAppInstalled(true);
-          setShowInstallPopup(false);
           setStatusMessage('Candidate app installation started.');
         }
       } catch {
@@ -138,13 +137,6 @@ export function CandidateAppBanner({
       return true;
     }
     return false;
-  };
-
-  const handleInstallButtonPress = async () => {
-    const triggered = await triggerNativeInstall();
-    if (!triggered) {
-      setShowInstallPopup(true);
-    }
   };
 
   const handlePopupInstallAction = async () => {
@@ -185,120 +177,114 @@ export function CandidateAppBanner({
   };
 
   const canDirectInstall = Boolean(installEvent && typeof installEvent.prompt === 'function' && !isIos);
+  const alreadyInstalled = isStandalone || isAppInstalled;
+
+  if (!showInstallPopup) return null;
 
   return (
-    <View style={styles.actionsWrap}>
-      <View style={styles.bannerRow}>
-        {isStandalone || isAppInstalled ? (
-          <View style={styles.installedBadge}>
-            <CheckCircle2 size={15} color={PUBLIC_GLASS_THEME.greenText} />
-            <Text style={styles.installedBadgeText}>Installed</Text>
-          </View>
-        ) : (
+    <Modal
+      visible={showInstallPopup}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setShowInstallPopup(false)}
+    >
+      <Pressable style={styles.modalBackdrop} onPress={() => setShowInstallPopup(false)}>
+        <Pressable style={[styles.modalCard, webGlassSurface(20)]} onPress={(e) => e.stopPropagation?.()}>
+          <FestivalAccentBar height={5} />
           <TouchableOpacity
+            accessibilityLabel="Close install popup"
             accessibilityRole="button"
-            onPress={() => void handleInstallButtonPress()}
-            style={[styles.installButton, webPrimaryGradient]}
+            onPress={() => setShowInstallPopup(false)}
+            style={styles.modalCloseBtn}
           >
-            <Download size={15} color="#FFFFFF" />
-            <Text style={styles.installButtonText}>Install App</Text>
+            <X size={16} color={PUBLIC_GLASS_THEME.inkMuted} />
           </TouchableOpacity>
-        )}
 
-        {pushStatus?.supported !== false ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            disabled={pushBusy}
-            onPress={() => void handlePushToggle()}
-            style={[
-              styles.notifyButton,
-              webGlassSurface(12),
-              pushStatus?.subscribed && styles.notifyButtonActive,
-            ]}
-          >
-            {pushBusy ? (
-              <ActivityIndicator size="small" color={PUBLIC_GLASS_THEME.blueText} />
-            ) : pushStatus?.subscribed ? (
-              <Bell size={15} color={PUBLIC_GLASS_THEME.greenText} />
-            ) : (
-              <Bell size={15} color={PUBLIC_GLASS_THEME.blueText} />
-            )}
-            <Text
-              style={[
-                styles.notifyButtonText,
-                pushStatus?.subscribed && styles.notifyButtonTextActive,
-              ]}
-            >
-              {pushStatus?.subscribed ? 'Notifications Enabled' : 'Enable Notification'}
+          <View style={styles.modalBody}>
+            <View style={styles.modalBadge}>
+              {isIos ? (
+                <Share2 size={14} color={PUBLIC_GLASS_THEME.blueText} />
+              ) : (
+                <Smartphone size={14} color={PUBLIC_GLASS_THEME.blueText} />
+              )}
+              <Text style={styles.modalBadgeText}>Candidate Web App</Text>
+            </View>
+
+            <Text style={styles.modalTitle}>
+              {alreadyInstalled ? `${candidateName} Alerts` : `Install ${candidateName}`}
             </Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
-      {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
-
-      <Modal
-        visible={showInstallPopup && !isStandalone && !isAppInstalled}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowInstallPopup(false)}
-      >
-        <Pressable style={styles.modalBackdrop} onPress={() => setShowInstallPopup(false)}>
-          <Pressable style={[styles.modalCard, webGlassSurface(20)]} onPress={(e) => e.stopPropagation?.()}>
-            <FestivalAccentBar height={5} />
-            <TouchableOpacity
-              accessibilityLabel="Close install popup"
-              accessibilityRole="button"
-              onPress={() => setShowInstallPopup(false)}
-              style={styles.modalCloseBtn}
-            >
-              <X size={16} color={PUBLIC_GLASS_THEME.inkMuted} />
-            </TouchableOpacity>
-
-            <View style={styles.modalBody}>
-              <View style={styles.modalBadge}>
-                {isIos ? (
-                  <Share2 size={14} color={PUBLIC_GLASS_THEME.blueText} />
-                ) : (
-                  <Smartphone size={14} color={PUBLIC_GLASS_THEME.blueText} />
-                )}
-                <Text style={styles.modalBadgeText}>Candidate Web App</Text>
-              </View>
-
-              <Text style={styles.modalTitle}>Install {candidateName}</Text>
-              <Text style={styles.modalSubtitle}>
-                {canDirectInstall
+            <Text style={styles.modalSubtitle}>
+              {alreadyInstalled
+                ? 'Manage live result notifications for this candidate profile.'
+                : canDirectInstall
                   ? 'Install this candidate profile directly as an app for instant access and live result alerts.'
                   : isIos
                     ? 'Add this candidate profile to your iPhone or iPad Home Screen in 2 quick steps:'
                     : 'Install this candidate profile as an app from your browser to get quick access and alerts:'}
-              </Text>
+            </Text>
 
-              {!canDirectInstall ? (
-                <View style={styles.stepsBox}>
-                  {isIos ? (
-                    <>
-                      <Text style={styles.stepLine}>1. Tap the Share button at the bottom of Safari.</Text>
-                      <Text style={styles.stepLine}>2. Scroll down and tap "Add to Home Screen".</Text>
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.stepLine}>1. Open the browser menu (⋮) in the top corner.</Text>
-                      <Text style={styles.stepLine}>2. Tap "Install App" or "Add to Home Screen".</Text>
-                    </>
-                  )}
-                </View>
-              ) : null}
+            {!alreadyInstalled && !canDirectInstall ? (
+              <View style={styles.stepsBox}>
+                {isIos ? (
+                  <>
+                    <Text style={styles.stepLine}>1. Tap the Share button at the bottom of Safari.</Text>
+                    <Text style={styles.stepLine}>2. Scroll down and tap "Add to Home Screen".</Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.stepLine}>1. Open the browser menu (⋮) in the top corner.</Text>
+                    <Text style={styles.stepLine}>2. Tap "Install App" or "Add to Home Screen".</Text>
+                  </>
+                )}
+              </View>
+            ) : null}
 
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => setShowInstallPopup(false)}
-                  style={styles.modalSecondaryBtn}
+            {pushStatus?.supported !== false ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={pushBusy}
+                onPress={() => void handlePushToggle()}
+                style={[
+                  styles.notifyButton,
+                  styles.modalNotifyBtn,
+                  pushStatus?.subscribed && styles.notifyButtonActive,
+                ]}
+              >
+                {pushBusy ? (
+                  <ActivityIndicator size="small" color={PUBLIC_GLASS_THEME.blueText} />
+                ) : pushStatus?.subscribed ? (
+                  <Bell size={15} color={PUBLIC_GLASS_THEME.greenText} />
+                ) : (
+                  <Bell size={15} color={PUBLIC_GLASS_THEME.blueText} />
+                )}
+                <Text
+                  style={[
+                    styles.notifyButtonText,
+                    pushStatus?.subscribed && styles.notifyButtonTextActive,
+                  ]}
                 >
-                  <Text style={styles.modalSecondaryText}>Not now</Text>
-                </TouchableOpacity>
+                  {pushStatus?.subscribed ? 'Notifications Enabled' : 'Enable Notification'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
 
+            {statusMessage ? <Text style={[styles.statusText, { textAlign: 'center' }]}>{statusMessage}</Text> : null}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setShowInstallPopup(false)}
+                style={styles.modalSecondaryBtn}
+              >
+                <Text style={styles.modalSecondaryText}>Not now</Text>
+              </TouchableOpacity>
+
+              {alreadyInstalled ? (
+                <View style={styles.installedBadge}>
+                  <CheckCircle2 size={15} color={PUBLIC_GLASS_THEME.greenText} />
+                  <Text style={styles.installedBadgeText}>Installed</Text>
+                </View>
+              ) : (
                 <TouchableOpacity
                   accessibilityRole="button"
                   onPress={() => void handlePopupInstallAction()}
@@ -309,12 +295,12 @@ export function CandidateAppBanner({
                     {canDirectInstall ? 'Install App' : 'Got it'}
                   </Text>
                 </TouchableOpacity>
-              </View>
+              )}
             </View>
-          </Pressable>
+          </View>
         </Pressable>
-      </Modal>
-    </View>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -509,6 +495,11 @@ const styles = StyleSheet.create({
   notifyButtonActive: {
     backgroundColor: PUBLIC_GLASS_THEME.greenSoft,
     borderColor: PUBLIC_GLASS_THEME.greenBorder,
+  },
+  modalNotifyBtn: {
+    width: '100%',
+    justifyContent: 'center',
+    marginTop: 4,
   },
   notifyButtonText: {
     fontFamily: 'Outfit_700Bold',

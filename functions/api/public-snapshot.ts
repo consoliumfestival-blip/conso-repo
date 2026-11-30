@@ -598,7 +598,7 @@ async function loadSnapshot(env: Environment, tenantId: string, festivalId: stri
     : [];
   const individualRankings = showIndividualRankings ? computedIndividualStandings : [];
   const categoryTopScorers = showCategoryTopScorers
-    ? buildCategoryTopScorers(computedIndividualStandings, 3)
+    ? buildCategoryTopScorers(computedIndividualStandings, 10)
     : [];
   const rosterIds = new Set(teamRoster.map((row) => row.organisation_id));
   const publishedById = new Map(leaderboard.map((row) => [row.organisation_id, row]));

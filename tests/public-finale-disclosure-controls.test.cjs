@@ -244,7 +244,7 @@ test('public static pages and candidate profile wire all 6 independent switches 
 
   assert.match(individualHtml, /data-page="individual"/);
   assert.match(individualHtml, /id="toppers-section"/);
-  assert.match(individualHtml, /id="individual-tools"/);
+  assert.doesNotMatch(individualHtml, /id="individual-tools"/);
   assert.match(standingsHtml, /class="home-leaderboard__list"/);
   assert.doesNotMatch(standingsHtml, /id="standings-tabs"|id="standings-extra"|id="standings-tools"/);
   assert.doesNotMatch(pagesJs, /setStandingsView|standingsTabsHost|standingsExtraHost/);
@@ -255,7 +255,8 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(pagesJs, /result-modal__grades-scroll/);
   assert.match(pagesJs, /buildCandidateProfileUrl/);
   assert.match(pagesJs, /createToppersElement/);
-  assert.match(pagesJs, /createIndividualRankingsElement/);
+  assert.match(pagesJs, /topper-card__expand-btn/);
+  assert.doesNotMatch(pagesJs, /createIndividualRankingsElement/);
   assert.match(shellJs, /__consoSetIndividualNavVisible/);
   assert.match(shellJs, /data-individual-nav/);
 

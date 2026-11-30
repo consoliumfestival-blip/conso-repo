@@ -2743,22 +2743,25 @@ body[data-page="standings"] .sub-main:has(.standings-extra:not([hidden])) {
   display: grid;
   grid-template-columns: 1fr;
   gap: 14px;
-  align-items: stretch;
+  align-items: start;
 }
 
 @media (min-width: 720px) {
   .toppers-grid {
     grid-template-columns: repeat(var(--topper-cols, 4), minmax(0, 1fr));
     gap: clamp(8px, 1.1vw, 14px);
-    align-items: stretch;
+    align-items: start;
   }
 }
 
 .topper-card {
   display: flex;
   flex-direction: column;
-  height: 100%;
   padding: 16px;
+}
+
+.topper-card.is-expandable {
+  cursor: pointer;
 }
 
 .topper-card__head {
@@ -2786,12 +2789,13 @@ body[data-page="standings"] .sub-main:has(.standings-extra:not([hidden])) {
   text-overflow: ellipsis;
 }
 
-.topper-card__filter-btn {
+.topper-card__filter-btn,
+.topper-card__expand-btn {
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(96, 165, 250, 0.35);
-  background: rgba(37, 99, 235, 0.16);
-  color: #93c5fd;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: rgba(16, 185, 129, 0.16);
+  color: #a7f3d0;
   font-size: 0.72rem;
   font-weight: 700;
   cursor: pointer;
@@ -2800,9 +2804,11 @@ body[data-page="standings"] .sub-main:has(.standings-extra:not([hidden])) {
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.topper-card__filter-btn:hover {
-  background: rgba(37, 99, 235, 0.3);
-  border-color: rgba(147, 197, 253, 0.6);
+.topper-card__filter-btn:hover,
+.topper-card__expand-btn:hover,
+.topper-card.is-card-expanded .topper-card__expand-btn {
+  background: rgba(16, 185, 129, 0.3);
+  border-color: rgba(110, 231, 183, 0.6);
   color: #ffffff;
 }
 

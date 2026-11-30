@@ -1004,8 +1004,8 @@
     const sectionHead = el('div', 'section-subhead');
     const titleWrap = el('div');
     titleWrap.append(
-      el('h2', 'section-subhead__title', 'Category Toppers (1st, 2nd & 3rd)'),
-      el('p', 'section-subhead__sub', 'Highest-scoring individual champions per category. Tap a name for their profile or expand for grades & medals.'),
+      el('h2', 'section-subhead__title', 'Category Toppers (Top 3 · Tap for Top 10)'),
+      el('p', 'section-subhead__sub', 'Tap any category card to expand up to Top 10, or tap a student for their profile & medals.'),
     );
     sectionHead.append(titleWrap);
     wrapper.append(sectionHead);
@@ -1018,7 +1018,14 @@
     const grid = el('div', 'toppers-grid');
     grid.style.setProperty('--topper-cols', String(Math.min(4, groups.length)));
     for (const group of groups) {
-      const card = el('article', 'glass-panel topper-card');
+      const allToppers = Array.isArray(group.toppers) ? group.toppers : [];
+      const top3Count = allToppers.filter((t, i) => {
+        const r = Number(t.category_rank || t.rank || i + 1);
+        return r <= 3;
+      }).length || Math.min(3, allToppers.length);
+      const hasExtra = allToppers.length > top3Count;
+
+      const card = el('article', `glass-panel topper-card${hasExtra ? ' is-expandable' : ''}`);
       const head = el('div', 'glass-panel__head topper-card__head');
       const titleCluster = el('div', 'topper-card__title-cluster');
       const rawCode = String(group.category_code || 'GEN').trim();
@@ -1028,21 +1035,29 @@
         titleCluster.append(el('h3', 'topper-card__title', formattedLabel));
       }
       head.append(titleCluster);
-      if (typeof onFilterCategory === 'function' && rawCode) {
-        const filterBtn = el('button', 'topper-card__filter-btn', `All ${rawCode} →`);
-        filterBtn.type = 'button';
-        filterBtn.setAttribute('aria-label', `Filter individual rankings by ${rawCode}`);
-        filterBtn.addEventListener('click', () => onFilterCategory(rawCode));
-        head.append(filterBtn);
+
+      let cardExpandBtn = null;
+      if (hasExtra) {
+        cardExpandBtn = el('button', 'topper-card__expand-btn', `Top ${allToppers.length} ▾`);
+        cardExpandBtn.type = 'button';
+        cardExpandBtn.setAttribute('aria-expanded', 'false');
+        cardExpandBtn.setAttribute('aria-label', `Expand ${formattedLabel || rawCode} up to Top ${allToppers.length}`);
+        head.append(cardExpandBtn);
       }
       card.append(head);
 
       const list = el('div', 'topper-list');
-      for (const topper of group.toppers || []) {
-        const catRank = Number(topper.category_rank || topper.rank || 0);
+      const extraRows = [];
+      allToppers.forEach((topper, idx) => {
+        const catRank = Number(topper.category_rank || topper.rank || idx + 1);
         const profileUrl = buildCandidateProfileUrl(topper.profile_slug);
-        const rowNode = el('div', 'topper-row');
+        const isExtra = idx >= top3Count;
+        const rowNode = el('div', `topper-row${isExtra ? ' topper-row--extra' : ''}`);
         if (catRank >= 1 && catRank <= 3) rowNode.dataset.rank = String(catRank);
+        if (isExtra) {
+          rowNode.hidden = true;
+          extraRows.push(rowNode);
+        }
 
         const summary = el('div', 'topper-row__summary');
 
@@ -1093,7 +1108,7 @@
         expandBtn.setAttribute('aria-label', `Expand details for ${nameText}`);
         expandBtn.textContent = '▾';
 
-        const toggleExpanded = () => {
+        const toggleRowDetails = () => {
           const next = !rowNode.classList.contains('is-expanded');
           rowNode.classList.toggle('is-expanded', next);
           detailsPanel.hidden = !next;
@@ -1102,19 +1117,44 @@
 
         expandBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          toggleExpanded();
+          toggleRowDetails();
         });
         summary.addEventListener('click', (e) => {
           if (e.target.closest?.('a, button')) return;
-          toggleExpanded();
+          toggleRowDetails();
         });
 
         right.append(expandBtn);
         summary.append(rankBadge, info, right);
         rowNode.append(summary, detailsPanel);
         list.append(rowNode);
-      }
+      });
       card.append(list);
+
+      if (hasExtra) {
+        const toggleCardExpanded = () => {
+          const next = !card.classList.contains('is-card-expanded');
+          card.classList.toggle('is-card-expanded', next);
+          extraRows.forEach((row) => { row.hidden = !next; });
+          if (cardExpandBtn) {
+            cardExpandBtn.setAttribute('aria-expanded', String(next));
+            cardExpandBtn.textContent = next ? 'Top 3 ▴' : `Top ${allToppers.length} ▾`;
+          }
+        };
+        cardExpandBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleCardExpanded();
+        });
+        card.addEventListener('click', (e) => {
+          if (e.target.closest?.('a, button, .topper-row__summary, .topper-row__details')) return;
+          toggleCardExpanded();
+        });
+        head.addEventListener('click', (e) => {
+          if (e.target.closest?.('a, button')) return;
+          toggleCardExpanded();
+        });
+      }
+
       grid.append(card);
     }
 
@@ -1122,163 +1162,59 @@
     return wrapper;
   }
 
-  function createIndividualRankingsElement(rankings, { term, categoryFilter, limit, onShowMore } = {}) {
-    const wrapper = el('div', 'individual-wrap');
-    const filtered = (rankings || [])
-      .filter((r) => {
-        if (categoryFilter && categoryFilter !== 'all') {
-          if (String(r.category_code || '').toUpperCase() !== String(categoryFilter).toUpperCase()) return false;
-        }
-        if (term) {
-          const hay = [r.participant_name, r.chest_number, r.organisation_name, r.category_code, formatCategoryLabel(r.category_code)];
-          if (!hay.some((v) => String(v || '').toLocaleLowerCase().includes(term))) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => Number(a.rank || 99999) - Number(b.rank || 99999));
-
-    const header = el('div', 'section-subhead');
-    const titleWrap = el('div');
-    titleWrap.append(
-      el('h2', 'section-subhead__title', 'Individual Rankings'),
-      el('p', 'section-subhead__sub', 'Overall individual standings from solo & individual events. Tap any student to open their profile.'),
-    );
-    const countPill = el('span', 'meta-pill', `${filtered.length} ${filtered.length === 1 ? 'Student' : 'Students'}`);
-    header.append(titleWrap, countPill);
-    wrapper.append(header);
-
-    if (!filtered.length) {
-      wrapper.append(el('div', 'empty', term || (categoryFilter && categoryFilter !== 'all')
-        ? 'No matching students found.'
-        : 'No individual rankings published yet.'));
-      return wrapper;
+  function buildToppersFallbackFromRankings(rankings) {
+    const grouped = new Map();
+    for (const row of rankings || []) {
+      if (!row || Number(row.total_points || 0) <= 0) continue;
+      const code = String(row.category_code || 'GENERAL').trim().toUpperCase() || 'GENERAL';
+      if (!grouped.has(code)) grouped.set(code, []);
+      grouped.get(code).push(row);
     }
-
-    const list = el('div', 'individual-list');
-    const visibleRows = filtered.slice(0, limit || 25);
-    let lastPoints = null;
-    let lastFilteredRank = 0;
-
-    visibleRows.forEach((row, idx) => {
-      const displayRank = categoryFilter && categoryFilter !== 'all'
-        ? (lastPoints !== null && row.total_points === lastPoints ? lastFilteredRank : idx + 1)
-        : Number(row.rank || idx + 1);
-      lastPoints = row.total_points;
-      lastFilteredRank = displayRank;
-
-      const profileUrl = buildCandidateProfileUrl(row.profile_slug);
-      const card = profileUrl
-        ? el('a', 'individual-row individual-row--link')
-        : el('div', 'individual-row');
-      if (profileUrl) {
-        card.href = profileUrl;
-        card.setAttribute('aria-label', `Open ${row.participant_name}'s candidate profile`);
+    const groups = [];
+    for (const [code, rows] of grouped.entries()) {
+      const sorted = [...rows].sort((a, b) => Number(b.total_points || 0) - Number(a.total_points || 0));
+      const toppers = [];
+      let lastPts = null;
+      let lastRank = 0;
+      for (let i = 0; i < sorted.length; i += 1) {
+        const item = sorted[i];
+        const catRank = lastPts !== null && item.total_points === lastPts ? lastRank : i + 1;
+        if (catRank > 10) break;
+        lastPts = item.total_points;
+        lastRank = catRank;
+        toppers.push({ ...item, category_rank: catRank });
       }
-      card.style.setProperty('--team-c', resolveTeamColor({ organisation_name: row.organisation_name }, idx));
-
-      const rankBadge = el('span', 'glass-rank individual-row__rank', `#${displayRank}`);
-      if (displayRank >= 1 && displayRank <= 3) rankBadge.dataset.rank = String(displayRank);
-
-      const info = el('div', 'individual-row__info');
-      const topLine = el('div', 'individual-row__top-line');
-      topLine.append(el('strong', 'individual-row__name', row.participant_name || 'Student'));
-      if (row.chest_number) topLine.append(el('span', 'chest-pill', `#${row.chest_number}`));
-      if (row.category_code) topLine.append(el('span', 'glass-tag', row.category_code));
-      info.append(topLine);
-
-      const metaParts = [row.organisation_name || 'Unit', buildMedalSummaryText(row)].filter(Boolean);
-      info.append(el('small', 'individual-row__meta', metaParts.join(' · ')));
-
-      const gradeSummary = buildIndividualGradeSummary(row);
-      if (gradeSummary) info.append(gradeSummary);
-
-      const right = el('div', 'individual-row__right');
-      right.append(el('strong', 'individual-row__pts', `${Number(row.total_points || 0)} pts`));
-      if (profileUrl) right.append(el('span', 'individual-row__cta', 'Profile →'));
-
-      card.append(rankBadge, info, right);
-      list.append(card);
-    });
-
-    wrapper.append(list);
-
-    if (filtered.length > visibleRows.length && typeof onShowMore === 'function') {
-      const footer = el('div', 'individual-more');
-      const moreBtn = el('button', 'glass-btn glass-btn--primary', `Show more (${visibleRows.length} of ${filtered.length})`);
-      moreBtn.type = 'button';
-      moreBtn.addEventListener('click', onShowMore);
-      footer.append(moreBtn);
-      wrapper.append(footer);
+      if (toppers.length) {
+        groups.push({ category_code: code, category_label: formatCategoryLabel(code) || code, toppers });
+      }
     }
-
-    return wrapper;
+    return groups;
   }
 
-  function renderIndividualCategoryChips(rankings) {
-    if (!filtersHost) return;
-    const catSet = new Set();
-    for (const r of rankings || []) {
-      if (r.category_code) catSet.add(String(r.category_code).toUpperCase());
-    }
-    const cats = Array.from(catSet);
-    if (cats.length <= 1) {
-      filtersHost.hidden = true;
-      filtersHost.replaceChildren();
-      return;
-    }
-    filtersHost.hidden = false;
-    const chipList = [['all', 'All Categories'], ...cats.map((c) => [c, formatCategoryLabel(c) || c])];
-    renderFilterChips(chipList);
-  }
+  function renderIndividualPage() {
+    const showToppers = snapshot.settings?.show_category_top_scorers === true
+      || snapshot.settings?.show_individual_rankings === true;
 
-  function renderIndividualPage(term) {
-    const showToppers = snapshot.settings?.show_category_top_scorers === true;
-    const showIndividual = snapshot.settings?.show_individual_rankings === true;
+    const groups = (snapshot.category_top_scorers || []).length
+      ? snapshot.category_top_scorers
+      : buildToppersFallbackFromRankings(snapshot.individual_rankings || []);
 
     if (toppersSection) {
       if (showToppers) {
         toppersSection.hidden = false;
-        toppersSection.replaceChildren(
-          createToppersElement(snapshot.category_top_scorers || [], {
-            onFilterCategory: showIndividual
-              ? (categoryCode) => {
-                  activeFilter = String(categoryCode).toUpperCase();
-                  individualLimit = 25;
-                  render();
-                  individualTools?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-              : null,
-          }),
-        );
+        toppersSection.replaceChildren(createToppersElement(groups));
       } else {
         toppersSection.hidden = true;
         toppersSection.replaceChildren();
       }
     }
 
-    if (showIndividual) {
-      if (individualTools) individualTools.hidden = false;
-      const rankings = snapshot.individual_rankings || [];
-      renderIndividualCategoryChips(rankings);
-      content.replaceChildren(
-        createIndividualRankingsElement(rankings, {
-          term,
-          categoryFilter: activeFilter,
-          limit: individualLimit,
-          onShowMore: () => {
-            individualLimit += 25;
-            render();
-          },
-        }),
-      );
-    } else {
-      if (individualTools) individualTools.hidden = true;
-      if (filtersHost) {
-        filtersHost.hidden = true;
-        filtersHost.replaceChildren();
-      }
-      content.replaceChildren();
+    if (individualTools) individualTools.hidden = true;
+    if (filtersHost) {
+      filtersHost.hidden = true;
+      filtersHost.replaceChildren();
     }
+    content.replaceChildren();
   }
 
   function renderStandings(term) {

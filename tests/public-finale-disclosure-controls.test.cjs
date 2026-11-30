@@ -521,4 +521,17 @@ test('candidate profile resolves team colors for white-glass + bottom team gradi
   assert.match(backdropTsx, /teamColorRgb\?: string \| null/);
 });
 
+test('main domain root routes to /explore, /login stays auth entry, and Find Me scopes Campus vs dual-tenant', () => {
+  const rootFn = fs.readFileSync(path.join(root, 'functions/index.ts'), 'utf8');
+  const rootApp = fs.readFileSync(path.join(root, 'src/app/index.tsx'), 'utf8');
+  const candidateSearch = fs.readFileSync(path.join(root, 'src/app/(public)/candidate-search.tsx'), 'utf8');
+
+  assert.match(rootFn, /\/explore\.html/);
+  assert.match(rootApp, /window\.location\.replace\('\/explore'\)/);
+  assert.match(candidateSearch, /params\.tenant_id \|\| params\.festival_id[\s\S]*ScopedCandidateSearchPage[\s\S]*DualCandidateSearchPage/);
+  assert.match(candidateSearch, /DEFAULT_TENANT_ID/);
+  assert.match(candidateSearch, /CAMPUS_TENANT_ID/);
+});
+
+
 

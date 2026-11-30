@@ -52,6 +52,7 @@ import {
   updateCandidateManifestMetadata,
   writePinnedCandidate,
 } from '../../core/utils/candidateWebPush';
+import { sortCandidatePublishedResults } from '../../core/utils/candidateResultSort';
 
 const nativeFont = (fontFamily: string) => ({ fontFamily });
 
@@ -243,6 +244,11 @@ export default function PublicCandidateProfileScreen() {
     return { enabled: true, individualPoints, hasGroupResults, gradeCounts };
   }, [candidate]);
 
+  const sortedPublishedResults = useMemo(
+    () => sortCandidatePublishedResults(candidate?.published_results),
+    [candidate?.published_results],
+  );
+
   if (isStandalone && loggedOutInApp) {
     return (
       <CandidateStandaloneLogin
@@ -328,7 +334,7 @@ export default function PublicCandidateProfileScreen() {
     );
   }
 
-  const { profile, participated_items, published_results } = candidate;
+  const { profile, participated_items } = candidate;
 
   return (
     <PublicGlassBackdrop>
@@ -625,7 +631,7 @@ export default function PublicCandidateProfileScreen() {
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Published Results</Text>
                 <View style={styles.sectionCountPill}>
-                  <Text style={styles.sectionCountText}>{published_results.length}</Text>
+                  <Text style={styles.sectionCountText}>{sortedPublishedResults.length}</Text>
                 </View>
               </View>
             ) : (
@@ -644,7 +650,7 @@ export default function PublicCandidateProfileScreen() {
                 </View>
                 <View style={styles.sectionHeaderRight}>
                   <View style={styles.sectionCountPill}>
-                    <Text style={styles.sectionCountText}>{published_results.length}</Text>
+                    <Text style={styles.sectionCountText}>{sortedPublishedResults.length}</Text>
                   </View>
                   <View style={styles.collapsePill}>
                     {mobileResultsOpen ? (
@@ -658,10 +664,10 @@ export default function PublicCandidateProfileScreen() {
             )}
 
             {(isDesktop || mobileResultsOpen) ? (
-              published_results.length === 0 ? (
+              sortedPublishedResults.length === 0 ? (
                 <Text style={styles.emptySectionText}>No public-visible results are published yet.</Text>
               ) : (
-                published_results.map((result, idx) => {
+                sortedPublishedResults.map((result, idx) => {
                   const rankVisual = getPublicRankBadgeStyle(result.rank);
                   const pts = Number(result.points_awarded ?? 0);
                   return (

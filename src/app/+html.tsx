@@ -16,7 +16,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="apple-touch-icon" sizes="167x167" href="/brand/apple-touch-icon-167.png" />
         <link rel="apple-touch-icon" sizes="152x152" href="/brand/apple-touch-icon-152.png" />
         <title>Consolium</title>
-        <script src="/festival-curtain.js?v=20261128i" />
+        <script src="/festival-curtain.js?v=20261130b" />
         <ScrollViewStyleReset />
         <style dangerouslySetInnerHTML={{ __html: `
           #portal-bootstrap-loader{display:none}

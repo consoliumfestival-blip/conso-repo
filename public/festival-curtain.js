@@ -39,13 +39,6 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    @font-face {
-      font-family: "GoogleSansFlex";
-      src: url("/assets/google-sans-flex-latin-wdth-normal-B_nyAeTb.woff2") format("woff2");
-      font-weight: 100 1000;
-      font-stretch: 75% 151%;
-      font-display: swap;
-    }
     .conso-curtain {
       position: fixed;
       inset: 0;
@@ -94,42 +87,14 @@
       height: 84%;
       display: block;
     }
-    .conso-curtain__clip {
-      position: absolute;
-      inset: 0 12vh 0 0;
-      overflow: hidden;
-    }
-    .conso-curtain__word {
-      position: absolute;
-      left: 70vw;
-      top: calc(var(--i) * -100%);
-      width: 100vw;
-      height: 500%;
-      display: grid;
-      place-items: center;
-      pointer-events: none;
-    }
-    .conso-curtain__word b {
-      font-family: "GoogleSansFlex", "Google Sans", system-ui, sans-serif;
-      font-size: clamp(2.6rem, 11vw, 9.5rem);
-      font-weight: 700;
-      letter-spacing: -0.055em;
-      line-height: 0.94;
-      color: color-mix(in oklab, var(--c), #0b0f1c 54%);
-      text-align: center;
-    }
     html.is-curtain-covered .conso-curtain__band {
       transform: translate3d(-70vw, 0, 0);
-    }
-    html.is-curtain-covered .conso-curtain__word {
-      transform: translate3d(0, 0, 0);
     }
   `;
   document.head.append(style);
 
   let rootEl = null;
   let bands = [];
-  let words = [];
   let navigating = false;
 
   function ensureDOM(parent) {
@@ -139,24 +104,12 @@
     rootEl.setAttribute('aria-hidden', 'true');
     rootEl.innerHTML = UNITS.map((u, idx) => `
       <div class="conso-curtain__band" style="--c:${u.c};--i:${idx}">
-        <span class="conso-curtain__clip">
-          <span class="conso-curtain__word"><b></b></span>
-        </span>
         <span class="conso-curtain__head">${u.svg}</span>
       </div>
     `).join('');
     bands = [...rootEl.querySelectorAll('.conso-curtain__band')];
-    words = [...rootEl.querySelectorAll('.conso-curtain__word')];
     (parent || document.body || document.documentElement).append(rootEl);
     return rootEl;
-  }
-
-  function setWord(wordText) {
-    const clean = String(wordText || '').trim();
-    words.forEach((w) => {
-      const b = w.querySelector('b');
-      if (b) b.textContent = clean;
-    });
   }
 
   let loaderGuard = null;
@@ -164,7 +117,6 @@
     document.documentElement.classList.add('is-curtain-covered', 'no-loader');
     // Mount curtain synchronously in <head> onto <html> so frame 0 is already 100% covered (no initial blink!)
     ensureDOM(document.documentElement);
-    setWord(pendingEnter.word || '');
     rootEl.classList.add('is-active');
     loaderGuard = new MutationObserver(() => {
       const loaderEl = document.getElementById('loader');
@@ -178,7 +130,6 @@
 
   function uncoverOnReady() {
     if (!pendingEnter) return;
-    const enterWord = pendingEnter.word || '';
     pendingEnter = null;
 
     const run = () => {
@@ -188,7 +139,6 @@
         loaderEl.remove();
       }
       ensureDOM(document.documentElement);
-      setWord(enterWord);
       rootEl.classList.add('is-active');
       bands.forEach((b) => { b.style.transform = 'translate3d(-70vw, 0, 0)'; });
 
@@ -197,10 +147,6 @@
         rootEl.classList.remove('is-active');
         return;
       }
-
-      const fontWait = document.fonts?.ready
-        ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 90))])
-        : Promise.resolve();
 
       const heroWait = location.pathname.includes('explore') && !document.querySelector('.ayatic-3d-scene')
         ? new Promise((resolve) => {
@@ -236,7 +182,7 @@
             })
           : Promise.resolve();
 
-      Promise.all([fontWait, heroWait]).then(() => {
+      Promise.resolve(heroWait).then(() => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             document.documentElement.classList.remove('is-curtain-covered');
@@ -272,21 +218,7 @@
 
   uncoverOnReady();
 
-  function inferLabel(url, explicitLabel) {
-    if (explicitLabel) return explicitLabel;
-    const path = new URL(url, location.origin).pathname.toLowerCase();
-    if (path.includes('results')) return 'Results';
-    if (path.includes('standings')) return 'Standings';
-    if (path.includes('schedule')) return 'Schedule';
-    if (path.includes('gallery') || path.includes('media')) return 'Media';
-    if (path.includes('candidate')) return 'Find Me';
-    if (path.includes('news')) return 'News';
-    if (path.includes('brochure')) return 'Brochure';
-    if (path.includes('explore')) return 'Home';
-    return 'Consoulium';
-  }
-
-  function go(url, explicitLabel) {
+  function go(url, _explicitLabel) {
     if (navigating) return;
     try {
       const dest = new URL(url, location.origin);
@@ -301,10 +233,9 @@
       }
     } catch {}
     navigating = true;
-    const label = inferLabel(url, explicitLabel);
 
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ts: Date.now(), word: label }));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ts: Date.now() }));
     } catch {}
 
     if (REDUCED || !document.body || !Element.prototype.animate) {
@@ -313,22 +244,8 @@
     }
 
     ensureDOM();
-    setWord(label);
     rootEl.classList.add('is-active');
     rootEl.style.pointerEvents = 'auto';
-
-    const wordAnims = words.map((w, i) => w.animate(
-      [
-        { transform: 'translate3d(130vw, 0, 0)' },
-        { transform: 'translate3d(0, 0, 0)' },
-      ],
-      {
-        duration: 580,
-        delay: i * 48,
-        easing: 'cubic-bezier(0.645, 0.045, 0.355, 1)',
-        fill: 'both',
-      },
-    ));
 
     const bandAnims = bands.map((b, i) => b.animate(
       [
@@ -343,7 +260,7 @@
       },
     ));
 
-    Promise.all([...bandAnims, ...wordAnims].map((a) => a.finished))
+    Promise.all(bandAnims.map((a) => a.finished))
       .finally(() => location.assign(url));
   }
 

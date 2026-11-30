@@ -16,6 +16,7 @@ const {
   buildIndividualStandingsFromResults,
   buildCategoryTopScorers,
 } = require('../src/core/utils/publicIndividualRankings.ts');
+const { sortCandidatePublishedResults } = require('../src/core/utils/candidateResultSort.ts');
 const { onRequestGet } = require('../functions/api/public-snapshot.ts');
 
 let PGlite = null;
@@ -461,3 +462,40 @@ test('SQL migration 20261130090000 executes cleanly in PostgreSQL and enforces a
   assert.equal(groupRes.is_group, true);
   assert.equal(groupRes.points_awarded, 20);
 });
+
+test('candidate published results sort ranks first (1st/2nd/3rd), then grades (A+ -> C), then unranked ungraded items last', () => {
+  const input = [
+    { result_id: 'none-new', rank: null, grade: null, points_awarded: 0, published_at: '2026-11-30T12:00:00Z' },
+    { result_id: 'grade-b', rank: null, grade: 'B', points_awarded: 1, published_at: '2026-11-30T09:00:00Z' },
+    { result_id: 'rank-2', rank: 2, grade: 'A', points_awarded: 7, published_at: '2026-11-30T08:00:00Z' },
+    { result_id: 'none-empty', rank: null, grade: '  ', points_awarded: null, published_at: '2026-11-30T10:00:00Z' },
+    { result_id: 'grade-aplus', rank: null, grade: 'A+', points_awarded: 3, published_at: '2026-11-30T07:00:00Z' },
+    { result_id: 'rank-1-nograde', rank: 1, grade: null, points_awarded: null, published_at: '2026-11-30T06:00:00Z' },
+    { result_id: 'grade-a', rank: null, grade: 'a', points_awarded: 2, published_at: '2026-11-30T11:00:00Z' },
+    { result_id: 'rank-3', rank: 3, grade: 'B', points_awarded: 3, published_at: '2026-11-30T05:00:00Z' },
+  ];
+
+  const sorted = sortCandidatePublishedResults(input);
+  assert.deepEqual(
+    sorted.map((item) => item.result_id),
+    [
+      'rank-1-nograde',
+      'rank-2',
+      'rank-3',
+      'grade-aplus',
+      'grade-a',
+      'grade-b',
+      'none-new',
+      'none-empty',
+    ],
+  );
+
+  const candidateTsx = fs.readFileSync(path.join(root, 'src/app/candidate/[slug].tsx'), 'utf8');
+  assert.match(candidateTsx, /sortCandidatePublishedResults/);
+  assert.match(candidateTsx, /sortedPublishedResults\.map/);
+
+  const curtainJs = fs.readFileSync(path.join(root, 'public/festival-curtain.js'), 'utf8');
+  assert.doesNotMatch(curtainJs, /conso-curtain__word|conso-curtain__clip|inferLabel|setWord/);
+  assert.match(curtainJs, /conso-curtain__band/);
+});
+

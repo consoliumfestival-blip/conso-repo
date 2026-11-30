@@ -1013,7 +1013,7 @@
     const titleWrap = el('div');
     titleWrap.append(
       el('h2', 'section-subhead__title', 'Category Toppers (1st, 2nd & 3rd)'),
-      el('p', 'section-subhead__sub', 'Highest-scoring individual champions in each category. Tap any student to view their full profile.'),
+      el('p', 'section-subhead__sub', 'Highest-scoring individual champions per category. Tap a name for their profile or expand for grades & medals.'),
     );
     sectionHead.append(titleWrap);
     wrapper.append(sectionHead);
@@ -1024,19 +1024,23 @@
     }
 
     const grid = el('div', 'toppers-grid');
+    grid.style.setProperty('--topper-cols', String(Math.min(4, groups.length)));
     for (const group of groups) {
       const card = el('article', 'glass-panel topper-card');
       const head = el('div', 'glass-panel__head topper-card__head');
       const titleCluster = el('div', 'topper-card__title-cluster');
-      titleCluster.append(
-        el('span', 'glass-tag glass-tag--accent', group.category_code || 'GEN'),
-        el('h3', 'topper-card__title', formatCategoryLabel(group.category_code) || group.category_label || group.category_code),
-      );
+      const rawCode = String(group.category_code || 'GEN').trim();
+      const formattedLabel = formatCategoryLabel(rawCode) || group.category_label || rawCode;
+      titleCluster.append(el('span', 'glass-tag glass-tag--accent', rawCode));
+      if (formattedLabel && formattedLabel.toUpperCase() !== rawCode.toUpperCase()) {
+        titleCluster.append(el('h3', 'topper-card__title', formattedLabel));
+      }
       head.append(titleCluster);
-      if (typeof onFilterCategory === 'function' && group.category_code) {
-        const filterBtn = el('button', 'topper-card__filter-btn', `View all ${group.category_code} →`);
+      if (typeof onFilterCategory === 'function' && rawCode) {
+        const filterBtn = el('button', 'topper-card__filter-btn', `All ${rawCode} →`);
         filterBtn.type = 'button';
-        filterBtn.addEventListener('click', () => onFilterCategory(group.category_code));
+        filterBtn.setAttribute('aria-label', `Filter individual rankings by ${rawCode}`);
+        filterBtn.addEventListener('click', () => onFilterCategory(rawCode));
         head.append(filterBtn);
       }
       card.append(head);
@@ -1045,37 +1049,77 @@
       for (const topper of group.toppers || []) {
         const catRank = Number(topper.category_rank || topper.rank || 0);
         const profileUrl = buildCandidateProfileUrl(topper.profile_slug);
-        const rowNode = profileUrl
-          ? el('a', 'topper-row topper-row--link')
-          : el('div', 'topper-row');
-        if (profileUrl) {
-          rowNode.href = profileUrl;
-          rowNode.setAttribute('aria-label', `Open ${topper.participant_name}'s candidate profile`);
-        }
+        const rowNode = el('div', 'topper-row');
         if (catRank >= 1 && catRank <= 3) rowNode.dataset.rank = String(catRank);
+
+        const summary = el('div', 'topper-row__summary');
 
         const rankBadge = el('span', 'glass-rank topper-row__rank', catRank > 0 ? catRank : '–');
         if (catRank >= 1 && catRank <= 3) rankBadge.dataset.rank = String(catRank);
 
         const info = el('div', 'topper-row__info');
-        const nameLine = el('div', 'topper-row__name-line');
-        nameLine.append(el('strong', 'topper-row__name', topper.participant_name || 'Student'));
-        if (topper.chest_number) {
-          nameLine.append(el('span', 'chest-pill', `#${topper.chest_number}`));
+        const nameText = topper.participant_name || 'Student';
+        const nameNode = profileUrl
+          ? el('a', 'topper-row__name topper-row__name-link', nameText)
+          : el('strong', 'topper-row__name', nameText);
+        if (profileUrl) {
+          nameNode.href = profileUrl;
+          nameNode.setAttribute('aria-label', `Open ${nameText}'s candidate profile`);
         }
-        info.append(nameLine);
 
-        const subBits = [topper.organisation_name || 'Unit', buildMedalSummaryText(topper)].filter(Boolean);
-        info.append(el('small', 'topper-row__meta', subBits.join(' · ')));
-
-        const gradeSummary = buildIndividualGradeSummary(topper);
-        if (gradeSummary) info.append(gradeSummary);
+        const compactMeta = [
+          topper.chest_number ? `#${topper.chest_number}` : '',
+          topper.organisation_name || 'Unit',
+        ].filter(Boolean).join(' · ');
+        info.append(nameNode, el('small', 'topper-row__meta', compactMeta));
 
         const right = el('div', 'topper-row__right');
         right.append(el('span', 'topper-row__pts', `${Number(topper.total_points || 0)} pts`));
-        if (profileUrl) right.append(el('span', 'topper-row__arrow', 'Profile →'));
 
-        rowNode.append(rankBadge, info, right);
+        const detailsPanel = el('div', 'topper-row__details');
+        detailsPanel.hidden = true;
+
+        const detailsTop = el('div', 'topper-row__details-top');
+        const medalsText = buildMedalSummaryText(topper) || `${Number(topper.result_count || 0)} results`;
+        detailsTop.append(el('small', 'topper-row__medals', medalsText));
+        if (profileUrl) {
+          const profileLink = el('a', 'topper-row__arrow', 'Profile →');
+          profileLink.href = profileUrl;
+          detailsTop.append(profileLink);
+        }
+        detailsPanel.append(detailsTop);
+
+        const gradeSummary = buildIndividualGradeSummary(topper);
+        if (gradeSummary) {
+          gradeSummary.classList.add('ind-grade-pills--single-row');
+          detailsPanel.append(gradeSummary);
+        }
+
+        const expandBtn = el('button', 'topper-row__toggle');
+        expandBtn.type = 'button';
+        expandBtn.setAttribute('aria-expanded', 'false');
+        expandBtn.setAttribute('aria-label', `Expand details for ${nameText}`);
+        expandBtn.textContent = '▾';
+
+        const toggleExpanded = () => {
+          const next = !rowNode.classList.contains('is-expanded');
+          rowNode.classList.toggle('is-expanded', next);
+          detailsPanel.hidden = !next;
+          expandBtn.setAttribute('aria-expanded', String(next));
+        };
+
+        expandBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleExpanded();
+        });
+        summary.addEventListener('click', (e) => {
+          if (e.target.closest?.('a, button')) return;
+          toggleExpanded();
+        });
+
+        right.append(expandBtn);
+        summary.append(rankBadge, info, right);
+        rowNode.append(summary, detailsPanel);
         list.append(rowNode);
       }
       card.append(list);

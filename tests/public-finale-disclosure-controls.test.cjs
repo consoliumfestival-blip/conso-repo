@@ -272,6 +272,14 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(homeLeaderboard, /_schema:\s*3/);
   assert.match(individualHtml, /&middot;/);
   assert.match(individualHtml, /&hellip;/);
+
+  const pagesCss = fs.readFileSync(path.join(root, 'public/festival-pages.css'), 'utf8');
+  assert.match(pagesCss, /repeat\(var\(--topper-cols,\s*4\),\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(pagesCss, /ind-grade-pills--single-row/);
+  assert.match(pagesCss, /background:\s*#081509/);
+  assert.match(pagesCss, /opacity:\s*0\.16/);
+  assert.match(pagesJs, /--topper-cols/);
+  assert.match(pagesJs, /topper-row__toggle/);
 });
 
 test('SQL migration 20261130090000 executes cleanly in PostgreSQL and enforces all 6 independent gates', { skip: !PGlite }, async () => {

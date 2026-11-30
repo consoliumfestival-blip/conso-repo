@@ -115,12 +115,12 @@ export function PublicGlassBackdrop({
 }) {
   return (
     <View style={styles.root}>
-      <LinearGradient
-        colors={BG_COLORS}
-        locations={BG_LOCATIONS}
-        style={StyleSheet.absoluteFillObject}
-      />
       <View pointerEvents="none" style={styles.atmosphereLayer}>
+        <LinearGradient
+          colors={BG_COLORS}
+          locations={BG_LOCATIONS}
+          style={StyleSheet.absoluteFillObject}
+        />
         {Platform.OS === 'web' ? (
           teamColorRgb ? (
             <>
@@ -130,10 +130,12 @@ export function PublicGlassBackdrop({
                     StyleSheet.absoluteFillObject,
                     {
                       backgroundImage: [
-                        `radial-gradient(92% 46% at 50% 102%, rgba(${teamColorRgb}, 0.26) 0%, rgba(${teamColorRgb}, 0.10) 52%, transparent 82%)`,
-                        `radial-gradient(56% 32% at 12% 94%, rgba(${teamColorRgb}, 0.14) 0%, transparent 72%)`,
-                        `radial-gradient(52% 28% at 88% 6%, rgba(${teamColorRgb}, 0.07) 0%, transparent 70%)`,
-                        `linear-gradient(180deg, rgba(255, 255, 255, 0) 42%, rgba(${teamColorRgb}, 0.08) 76%, rgba(${teamColorRgb}, 0.20) 100%)`,
+                        `radial-gradient(62% 48% at 10% 12%, rgba(${teamColorRgb}, 0.22) 0%, rgba(${teamColorRgb}, 0.06) 54%, transparent 80%)`,
+                        `radial-gradient(58% 46% at 92% 18%, rgba(${teamColorRgb}, 0.16) 0%, rgba(${teamColorRgb}, 0.04) 52%, transparent 78%)`,
+                        `radial-gradient(66% 52% at 52% 52%, rgba(${teamColorRgb}, 0.11) 0%, transparent 76%)`,
+                        `radial-gradient(60% 48% at 16% 88%, rgba(${teamColorRgb}, 0.18) 0%, rgba(${teamColorRgb}, 0.05) 54%, transparent 80%)`,
+                        `radial-gradient(62% 50% at 88% 86%, rgba(${teamColorRgb}, 0.22) 0%, rgba(${teamColorRgb}, 0.06) 54%, transparent 80%)`,
+                        `linear-gradient(135deg, rgba(${teamColorRgb}, 0.05) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(${teamColorRgb}, 0.07) 100%)`,
                       ].join(', '),
                     } as any,
                   ] as any
@@ -144,9 +146,9 @@ export function PublicGlassBackdrop({
                   [
                     StyleSheet.absoluteFillObject,
                     {
-                      backgroundColor: 'rgba(255, 255, 255, 0.54)',
-                      backdropFilter: 'blur(26px) saturate(1.22)',
-                      WebkitBackdropFilter: 'blur(26px) saturate(1.22)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.56)',
+                      backdropFilter: 'blur(28px) saturate(1.25)',
+                      WebkitBackdropFilter: 'blur(28px) saturate(1.25)',
                     } as any,
                   ] as any
                 }
@@ -189,14 +191,20 @@ export function PublicGlassBackdrop({
         ) : teamColorRgb ? (
           <>
             <LinearGradient
-              colors={['rgba(255, 255, 255, 0)', `rgba(${teamColorRgb}, 0.16)`]}
-              locations={[0.45, 1]}
+              colors={[
+                `rgba(${teamColorRgb}, 0.14)`,
+                `rgba(${teamColorRgb}, 0.06)`,
+                `rgba(${teamColorRgb}, 0.14)`,
+              ]}
+              locations={[0, 0.5, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
               style={StyleSheet.absoluteFillObject}
             />
             <View
               style={[
                 StyleSheet.absoluteFillObject,
-                { backgroundColor: 'rgba(255, 255, 255, 0.45)' },
+                { backgroundColor: 'rgba(255, 255, 255, 0.52)' },
               ]}
             />
           </>
@@ -225,7 +233,15 @@ const styles = StyleSheet.create({
   },
   atmosphereLayer: {
     ...(Platform.OS === 'web'
-      ? { position: 'fixed' as any, top: 0, right: 0, bottom: 0, left: 0 }
+      ? {
+          position: 'fixed' as any,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          width: '100vw' as any,
+          height: '100vh' as any,
+        }
       : StyleSheet.absoluteFillObject),
     zIndex: 0,
     overflow: 'hidden',

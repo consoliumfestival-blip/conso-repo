@@ -391,10 +391,37 @@
     }
   }, true);
 
+  function ensureDesktopMenuBrandBanner() {
+    const inner = document.querySelector('.menu__inner');
+    if (!inner || inner.querySelector('.menu__brand-banner')) return;
+    const banner = document.createElement('div');
+    banner.className = 'menu__brand-banner';
+    banner.setAttribute('aria-hidden', 'true');
+    const img = document.createElement('img');
+    img.src = '/brand/ayatic-codex-white.png';
+    img.alt = 'Ayatic Codex';
+    img.decoding = 'async';
+    banner.appendChild(img);
+    inner.insertBefore(banner, inner.firstChild);
+  }
+
   window.addEventListener('pageshow', scheduleUpdate);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) scheduleUpdate();
   });
+
+  ensureDesktopMenuBrandBanner();
+  const menuObserver = new MutationObserver(() => {
+    ensureDesktopMenuBrandBanner();
+  });
+  if (document.body) {
+    menuObserver.observe(document.body, { childList: true, subtree: true });
+  } else {
+    document.addEventListener('DOMContentLoaded', () => {
+      ensureDesktopMenuBrandBanner();
+      if (document.body) menuObserver.observe(document.body, { childList: true, subtree: true });
+    }, { once: true });
+  }
 
   update();
 })();

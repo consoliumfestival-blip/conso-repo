@@ -351,6 +351,29 @@ const SCOPED_MENU_CSS = `
   transform: translateY(-1px);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
 }
+.conso-pm-brand-banner {
+  display: none;
+}
+@media (min-width: 900px) {
+  .conso-pm-inner {
+    row-gap: clamp(14px, 2.2vh, 26px);
+  }
+  .conso-pm-brand-banner {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: flex-start;
+    margin-bottom: clamp(2px, 0.6vh, 8px);
+    pointer-events: none;
+  }
+  .conso-pm-brand-banner img {
+    height: clamp(56px, 8.2vh, 86px);
+    width: auto;
+    object-fit: contain;
+    display: block;
+    filter: drop-shadow(0 6px 22px rgba(255, 255, 255, 0.16));
+  }
+}
 @media (max-width: 899px) {
   .conso-pm-sheet {
     padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(18px + env(safe-area-inset-bottom, 0px));
@@ -604,6 +627,9 @@ export function PublicFestivalMenu({
       ${bandsHtml}
       <div class="conso-pm-sheet">
         <div class="conso-pm-inner">
+          <div class="conso-pm-brand-banner" data-pm-fade aria-hidden="true">
+            <img src="/brand/ayatic-codex-white.png" alt="Ayatic Codex" decoding="async" />
+          </div>
           <div class="conso-pm-pages">
             <div class="conso-pm-top" data-pm-fade>
               <span class="conso-pm-eyebrow">Consoulium 2k26 · Ayatic Codex</span>

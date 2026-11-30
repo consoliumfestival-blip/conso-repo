@@ -153,6 +153,7 @@
     ${bandsHtml}
     <div class="sub-drawer__sheet">
       <div class="sub-drawer__inner">
+        ${isCampus ? '' : '<div class="sub-drawer__brand-banner" data-menu-fade aria-hidden="true"><img src="/brand/ayatic-codex-white.png" alt="Ayatic Codex" decoding="async" /></div>'}
         <div class="sub-drawer__pages">
           <div class="sub-drawer__top" data-menu-fade>
             <span class="sub-drawer__eyebrow">${isCampus ? 'Campus' : 'Consoulium 2k26 · Ayatic Codex'}</span>

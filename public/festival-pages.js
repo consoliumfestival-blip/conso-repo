@@ -884,15 +884,6 @@
       }
       panel.append(rows);
 
-      if (gradeWinnerResults.length > 0) {
-        const gradeHint = el('div', 'result-card__grades-hint');
-        gradeHint.append(
-          el('span', 'result-card__grades-pill', `+${gradeWinnerResults.length} Grade Winner${gradeWinnerResults.length === 1 ? '' : 's'}`),
-          el('small', '', 'Tap to scroll all grades →'),
-        );
-        panel.append(gradeHint);
-      }
-
       const previewBar = el('div', `result-card__poster-bar${matchedPosters.length ? ' is-ready' : ' is-empty'}`);
       if (matchedPosters.length > 0) {
         const leadPoster = matchedPosters[0];

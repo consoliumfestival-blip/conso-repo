@@ -1,11 +1,11 @@
 (() => {
-  const EXPIRES_AT_MS = Date.parse('2026-11-28T12:50:00Z');
+  const EXPIRES_AT_MS = Date.parse('2026-11-30T02:55:00Z');
   if (Date.now() >= EXPIRES_AT_MS) return;
 
   const ALLOWED_PATH = /^\/(consoulium|fest|explore|home|results|scores|standings|live|schedule|schedules|events|media|gallery|photos|posters|news|brochure|festival-(results|standings|schedule|media|news|brochure))(\.html)?$/;
   if (!ALLOWED_PATH.test(location.pathname)) return;
 
-  const STORAGE_KEY = 'conso_findme_live_popup_v1';
+  const STORAGE_KEY = 'conso_results_countdown_popup_v1';
   try {
     if (sessionStorage.getItem(STORAGE_KEY) === '1') return;
   } catch {}
@@ -41,6 +41,7 @@
   let isOpen = false;
   let hasPushedHistory = false;
   let ignoreNextPop = false;
+  let countdownTimer = null;
 
   function ensureModal() {
     if (modal) return modal;
@@ -150,10 +151,50 @@
         color: #10142F;
       }
       .conso-fm-desc {
-        margin: 0 0 22px;
+        margin: 0 0 18px;
         font-size: 14.5px;
         line-height: 1.52;
         color: #525866;
+      }
+      .conso-fm-countdown {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin: 0 0 22px;
+      }
+      .conso-fm-unit {
+        min-width: 72px;
+        padding: 10px 8px 9px;
+        border-radius: 16px;
+        background: #F8FAFC;
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      }
+      .conso-fm-val {
+        display: block;
+        font-size: 26px;
+        font-weight: 700;
+        line-height: 1.05;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+        color: #10142F;
+      }
+      .conso-fm-lbl {
+        display: block;
+        margin-top: 4px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #64748B;
+      }
+      .conso-fm-sep {
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1;
+        color: #94A3B8;
+        margin-top: -12px;
       }
       .conso-fm-actions {
         display: flex;
@@ -224,14 +265,30 @@
       <div class="conso-fm-dialog">
         <div class="conso-fm-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <button type="button" class="conso-fm-x" data-fm-close aria-label="Close announcement">&times;</button>
-        <div class="conso-fm-badge"><span class="conso-fm-dot" aria-hidden="true"></span>Find Me · Now Live</div>
-        <h2 class="conso-fm-title" id="conso-fm-heading">Find Me is Available</h2>
-        <p class="conso-fm-desc">You can now search candidate profiles, chest numbers, registered items, and live published results directly using Find Me.</p>
+        <div class="conso-fm-badge"><span class="conso-fm-dot" aria-hidden="true"></span>Find Me &middot; Publishing Soon</div>
+        <h2 class="conso-fm-title" id="conso-fm-heading">Full Results &amp; Rankings</h2>
+        <p class="conso-fm-desc">The festival has concluded! All grades, individual rankings, and final points are being published to Find Me and the Leaderboard.</p>
+        <div class="conso-fm-countdown" role="timer" aria-live="off" aria-label="Publishing countdown">
+          <div class="conso-fm-unit">
+            <span class="conso-fm-val" data-fm-hours>00</span>
+            <span class="conso-fm-lbl">Hours</span>
+          </div>
+          <span class="conso-fm-sep" aria-hidden="true">:</span>
+          <div class="conso-fm-unit">
+            <span class="conso-fm-val" data-fm-mins>59</span>
+            <span class="conso-fm-lbl">Mins</span>
+          </div>
+          <span class="conso-fm-sep" aria-hidden="true">:</span>
+          <div class="conso-fm-unit">
+            <span class="conso-fm-val" data-fm-secs>59</span>
+            <span class="conso-fm-lbl">Secs</span>
+          </div>
+        </div>
         <div class="conso-fm-actions">
-          <button type="button" class="conso-fm-btn-back" data-fm-close>Back</button>
+          <button type="button" class="conso-fm-btn-back" data-fm-close>Close</button>
           <button type="button" class="conso-fm-btn-go" data-fm-open>
             <span>Open Find Me</span>
-            <span class="conso-fm-arrow" aria-hidden="true">→</span>
+            <span class="conso-fm-arrow" aria-hidden="true">&rarr;</span>
           </button>
         </div>
       </div>
@@ -266,9 +323,42 @@
     return modal;
   }
 
+  function stopCountdown() {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+  }
+
+  function updateCountdown() {
+    if (!modal) return;
+    const remainingMs = Math.max(0, EXPIRES_AT_MS - Date.now());
+    const totalSeconds = Math.floor(remainingMs / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    const hEl = modal.querySelector('[data-fm-hours]');
+    const mEl = modal.querySelector('[data-fm-mins]');
+    const sEl = modal.querySelector('[data-fm-secs]');
+    if (hEl) hEl.textContent = pad(hours);
+    if (mEl) mEl.textContent = pad(mins);
+    if (sEl) sEl.textContent = pad(secs);
+    if (remainingMs <= 0) {
+      closePopup(true);
+    }
+  }
+
+  function startCountdown() {
+    stopCountdown();
+    updateCountdown();
+    countdownTimer = setInterval(updateCountdown, 1000);
+  }
+
   function closePopup(syncHistory) {
     if (!modal || !isOpen) return;
     isOpen = false;
+    stopCountdown();
     modal.classList.remove('is-open');
     if (syncHistory && hasPushedHistory && window.history.state && window.history.state.__consoFindMeModal) {
       hasPushedHistory = false;
@@ -285,6 +375,7 @@
     } catch {}
     if (modal) {
       isOpen = false;
+      stopCountdown();
       modal.classList.remove('is-open');
       hasPushedHistory = false;
     }
@@ -308,6 +399,7 @@
 
     const el = ensureModal();
     isOpen = true;
+    startCountdown();
     try {
       history.pushState({ ...(history.state || {}), __consoFindMeModal: true }, '', location.href);
       hasPushedHistory = true;

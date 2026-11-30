@@ -1004,8 +1004,8 @@
     const sectionHead = el('div', 'section-subhead');
     const titleWrap = el('div');
     titleWrap.append(
-      el('h2', 'section-subhead__title', 'Category Toppers (Top 3 · Tap for Top 10)'),
-      el('p', 'section-subhead__sub', 'Tap any category card to expand up to Top 10, or tap a student for their profile & medals.'),
+      el('h2', 'section-subhead__title', 'Category Toppers (1st, 2nd & 3rd)'),
+      el('p', 'section-subhead__sub', 'Highest-scoring individual champions per category. Tap a name for their profile or expand for grades & medals.'),
     );
     sectionHead.append(titleWrap);
     wrapper.append(sectionHead);
@@ -1018,14 +1018,13 @@
     const grid = el('div', 'toppers-grid');
     grid.style.setProperty('--topper-cols', String(Math.min(4, groups.length)));
     for (const group of groups) {
-      const allToppers = Array.isArray(group.toppers) ? group.toppers : [];
-      const top3Count = allToppers.filter((t, i) => {
+      const allToppers = (Array.isArray(group.toppers) ? group.toppers : []).filter((t, i) => {
         const r = Number(t.category_rank || t.rank || i + 1);
         return r <= 3;
-      }).length || Math.min(3, allToppers.length);
-      const hasExtra = allToppers.length > top3Count;
+      });
+      if (!allToppers.length) continue;
 
-      const card = el('article', `glass-panel topper-card${hasExtra ? ' is-expandable' : ''}`);
+      const card = el('article', 'glass-panel topper-card');
       const head = el('div', 'glass-panel__head topper-card__head');
       const titleCluster = el('div', 'topper-card__title-cluster');
       const rawCode = String(group.category_code || 'GEN').trim();
@@ -1035,29 +1034,14 @@
         titleCluster.append(el('h3', 'topper-card__title', formattedLabel));
       }
       head.append(titleCluster);
-
-      let cardExpandBtn = null;
-      if (hasExtra) {
-        cardExpandBtn = el('button', 'topper-card__expand-btn', `Top ${allToppers.length} ▾`);
-        cardExpandBtn.type = 'button';
-        cardExpandBtn.setAttribute('aria-expanded', 'false');
-        cardExpandBtn.setAttribute('aria-label', `Expand ${formattedLabel || rawCode} up to Top ${allToppers.length}`);
-        head.append(cardExpandBtn);
-      }
       card.append(head);
 
       const list = el('div', 'topper-list');
-      const extraRows = [];
       allToppers.forEach((topper, idx) => {
         const catRank = Number(topper.category_rank || topper.rank || idx + 1);
         const profileUrl = buildCandidateProfileUrl(topper.profile_slug);
-        const isExtra = idx >= top3Count;
-        const rowNode = el('div', `topper-row${isExtra ? ' topper-row--extra' : ''}`);
+        const rowNode = el('div', 'topper-row');
         if (catRank >= 1 && catRank <= 3) rowNode.dataset.rank = String(catRank);
-        if (isExtra) {
-          rowNode.hidden = true;
-          extraRows.push(rowNode);
-        }
 
         const summary = el('div', 'topper-row__summary');
 
@@ -1131,30 +1115,6 @@
       });
       card.append(list);
 
-      if (hasExtra) {
-        const toggleCardExpanded = () => {
-          const next = !card.classList.contains('is-card-expanded');
-          card.classList.toggle('is-card-expanded', next);
-          extraRows.forEach((row) => { row.hidden = !next; });
-          if (cardExpandBtn) {
-            cardExpandBtn.setAttribute('aria-expanded', String(next));
-            cardExpandBtn.textContent = next ? 'Top 3 ▴' : `Top ${allToppers.length} ▾`;
-          }
-        };
-        cardExpandBtn?.addEventListener('click', (e) => {
-          e.stopPropagation();
-          toggleCardExpanded();
-        });
-        card.addEventListener('click', (e) => {
-          if (e.target.closest?.('a, button, .topper-row__summary, .topper-row__details')) return;
-          toggleCardExpanded();
-        });
-        head.addEventListener('click', (e) => {
-          if (e.target.closest?.('a, button')) return;
-          toggleCardExpanded();
-        });
-      }
-
       grid.append(card);
     }
 
@@ -1179,7 +1139,7 @@
       for (let i = 0; i < sorted.length; i += 1) {
         const item = sorted[i];
         const catRank = lastPts !== null && item.total_points === lastPts ? lastRank : i + 1;
-        if (catRank > 10) break;
+        if (catRank > 3) break;
         lastPts = item.total_points;
         lastRank = catRank;
         toppers.push({ ...item, category_rank: catRank });

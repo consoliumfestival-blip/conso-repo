@@ -255,8 +255,10 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(pagesJs, /result-modal__grades-scroll/);
   assert.match(pagesJs, /buildCandidateProfileUrl/);
   assert.match(pagesJs, /createToppersElement/);
-  assert.match(pagesJs, /topper-card__expand-btn/);
+  assert.doesNotMatch(pagesJs, /topper-card__expand-btn/);
   assert.doesNotMatch(pagesJs, /createIndividualRankingsElement/);
+  const snapshotFn = fs.readFileSync(path.join(root, 'functions/api/public-snapshot.ts'), 'utf8');
+  assert.match(snapshotFn, /buildCategoryTopScorers\(computedIndividualStandings,\s*3\)/);
   assert.match(shellJs, /__consoSetIndividualNavVisible/);
   assert.match(shellJs, /data-individual-nav/);
 

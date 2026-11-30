@@ -281,7 +281,7 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(pagesJs, /--topper-cols/);
   assert.match(pagesJs, /topper-row__toggle/);
 
-  assert.match(candidateTsx, /compactSectionsRow/);
+  assert.match(candidateTsx, /sectionCardShrunk/);
   assert.match(candidateTsx, /mobileParticipatedOpen/);
   assert.match(candidateTsx, /mobileResultsOpen/);
 

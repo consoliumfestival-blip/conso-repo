@@ -538,28 +538,54 @@ export default function PublicCandidateProfileScreen() {
           )}
         </View>
 
-        {(() => {
-          const participatedCard = (
-            <View style={[styles.sectionCard, styles.sectionCardGreen, webGlassSurface(18), isDesktop ? { flex: 1 } : styles.sectionCardFull]}>
+        <View style={[styles.sections, isDesktop && styles.sectionsDesktop]}>
+          <View
+            style={[
+              styles.sectionCard,
+              styles.sectionCardGreen,
+              webGlassSurface(18),
+              isDesktop ? { flex: 1 } : styles.sectionCardFull,
+              !isDesktop && !mobileParticipatedOpen && styles.sectionCardShrunk,
+            ]}
+          >
+            {isDesktop ? (
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Participated Items</Text>
+                <View style={styles.sectionCountPill}>
+                  <Text style={styles.sectionCountText}>{participated_items.length}</Text>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: mobileParticipatedOpen }}
+                onPress={() => setMobileParticipatedOpen((prev) => !prev)}
+                style={[styles.sectionHeader, !mobileParticipatedOpen && styles.sectionHeaderShrunk]}
+              >
+                <View style={styles.sectionHeaderLeft}>
+                  <View style={[styles.compactRowIcon, { backgroundColor: PUBLIC_GLASS_THEME.greenSoft, borderColor: PUBLIC_GLASS_THEME.greenBorder }]}>
+                    <BookOpen size={16} color={PUBLIC_GLASS_THEME.greenText} />
+                  </View>
+                  <Text style={styles.sectionTitle}>Participated Items</Text>
+                </View>
                 <View style={styles.sectionHeaderRight}>
                   <View style={styles.sectionCountPill}>
                     <Text style={styles.sectionCountText}>{participated_items.length}</Text>
                   </View>
-                  {!isDesktop ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Collapse Participated Items"
-                      onPress={() => setMobileParticipatedOpen(false)}
-                      style={styles.collapsePill}
-                    >
-                      <ChevronUp size={14} color={PUBLIC_GLASS_THEME.inkMuted} />
-                    </TouchableOpacity>
-                  ) : null}
+                  <View style={styles.collapsePill}>
+                    {mobileParticipatedOpen ? (
+                      <ChevronUp size={15} color={PUBLIC_GLASS_THEME.inkMuted} />
+                    ) : (
+                      <ChevronDown size={15} color={PUBLIC_GLASS_THEME.inkMuted} />
+                    )}
+                  </View>
                 </View>
-              </View>
-              {participated_items.length === 0 ? (
+              </TouchableOpacity>
+            )}
+
+            {(isDesktop || mobileParticipatedOpen) ? (
+              participated_items.length === 0 ? (
                 <Text style={styles.emptySectionText}>No public participation entries are available.</Text>
               ) : (
                 participated_items.map((item, idx) => (
@@ -582,31 +608,57 @@ export default function PublicCandidateProfileScreen() {
                     </View>
                   </View>
                 ))
-              )}
-            </View>
-          );
+              )
+            ) : null}
+          </View>
 
-          const publishedResultsCard = (
-            <View style={[styles.sectionCard, styles.sectionCardPurple, webGlassSurface(18), isDesktop ? { flex: 1 } : styles.sectionCardFull]}>
+          <View
+            style={[
+              styles.sectionCard,
+              styles.sectionCardPurple,
+              webGlassSurface(18),
+              isDesktop ? { flex: 1 } : styles.sectionCardFull,
+              !isDesktop && !mobileResultsOpen && styles.sectionCardShrunk,
+            ]}
+          >
+            {isDesktop ? (
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Published Results</Text>
+                <View style={styles.sectionCountPill}>
+                  <Text style={styles.sectionCountText}>{published_results.length}</Text>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: mobileResultsOpen }}
+                onPress={() => setMobileResultsOpen((prev) => !prev)}
+                style={[styles.sectionHeader, !mobileResultsOpen && styles.sectionHeaderShrunk]}
+              >
+                <View style={styles.sectionHeaderLeft}>
+                  <View style={[styles.compactRowIcon, { backgroundColor: PUBLIC_GLASS_THEME.purpleSoft, borderColor: PUBLIC_GLASS_THEME.purpleBorder }]}>
+                    <ShieldCheck size={16} color={PUBLIC_GLASS_THEME.purpleText} />
+                  </View>
+                  <Text style={styles.sectionTitle}>Published Results</Text>
+                </View>
                 <View style={styles.sectionHeaderRight}>
                   <View style={styles.sectionCountPill}>
                     <Text style={styles.sectionCountText}>{published_results.length}</Text>
                   </View>
-                  {!isDesktop ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel="Collapse Published Results"
-                      onPress={() => setMobileResultsOpen(false)}
-                      style={styles.collapsePill}
-                    >
-                      <ChevronUp size={14} color={PUBLIC_GLASS_THEME.inkMuted} />
-                    </TouchableOpacity>
-                  ) : null}
+                  <View style={styles.collapsePill}>
+                    {mobileResultsOpen ? (
+                      <ChevronUp size={15} color={PUBLIC_GLASS_THEME.inkMuted} />
+                    ) : (
+                      <ChevronDown size={15} color={PUBLIC_GLASS_THEME.inkMuted} />
+                    )}
+                  </View>
                 </View>
-              </View>
-              {published_results.length === 0 ? (
+              </TouchableOpacity>
+            )}
+
+            {(isDesktop || mobileResultsOpen) ? (
+              published_results.length === 0 ? (
                 <Text style={styles.emptySectionText}>No public-visible results are published yet.</Text>
               ) : (
                 published_results.map((result, idx) => {
@@ -653,94 +705,10 @@ export default function PublicCandidateProfileScreen() {
                     </View>
                   );
                 })
-              )}
-            </View>
-          );
-
-          if (isDesktop) {
-            return (
-              <View style={[styles.sections, styles.sectionsDesktop]}>
-                {participatedCard}
-                {publishedResultsCard}
-              </View>
-            );
-          }
-
-          return (
-            <View style={styles.sections}>
-              <View style={styles.compactSectionsRow}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: mobileParticipatedOpen }}
-                  onPress={() => setMobileParticipatedOpen((prev) => !prev)}
-                  style={[
-                    styles.compactSectionCard,
-                    styles.sectionCardGreen,
-                    webGlassSurface(16),
-                    mobileParticipatedOpen && styles.compactSectionCardActiveGreen,
-                  ]}
-                >
-                  <View style={styles.compactCardTop}>
-                    <View style={[styles.compactCardIcon, { backgroundColor: PUBLIC_GLASS_THEME.greenSoft, borderColor: PUBLIC_GLASS_THEME.greenBorder }]}>
-                      <BookOpen size={16} color={PUBLIC_GLASS_THEME.greenText} />
-                    </View>
-                    <Text style={styles.compactCardCount}>{participated_items.length}</Text>
-                  </View>
-                  <Text style={styles.compactCardTitle} numberOfLines={2}>
-                    Participated Items
-                  </Text>
-                  <View style={styles.compactCardFooter}>
-                    <Text style={[styles.compactCardAction, { color: PUBLIC_GLASS_THEME.greenText }]}>
-                      {mobileParticipatedOpen ? 'Hide items' : 'Tap to view'}
-                    </Text>
-                    {mobileParticipatedOpen ? (
-                      <ChevronUp size={14} color={PUBLIC_GLASS_THEME.greenText} />
-                    ) : (
-                      <ChevronDown size={14} color={PUBLIC_GLASS_THEME.greenText} />
-                    )}
-                  </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: mobileResultsOpen }}
-                  onPress={() => setMobileResultsOpen((prev) => !prev)}
-                  style={[
-                    styles.compactSectionCard,
-                    styles.sectionCardPurple,
-                    webGlassSurface(16),
-                    mobileResultsOpen && styles.compactSectionCardActivePurple,
-                  ]}
-                >
-                  <View style={styles.compactCardTop}>
-                    <View style={[styles.compactCardIcon, { backgroundColor: PUBLIC_GLASS_THEME.purpleSoft, borderColor: PUBLIC_GLASS_THEME.purpleBorder }]}>
-                      <ShieldCheck size={16} color={PUBLIC_GLASS_THEME.purpleText} />
-                    </View>
-                    <Text style={styles.compactCardCount}>{published_results.length}</Text>
-                  </View>
-                  <Text style={styles.compactCardTitle} numberOfLines={2}>
-                    Published Results
-                  </Text>
-                  <View style={styles.compactCardFooter}>
-                    <Text style={[styles.compactCardAction, { color: PUBLIC_GLASS_THEME.purpleText }]}>
-                      {mobileResultsOpen ? 'Hide results' : 'Tap to view'}
-                    </Text>
-                    {mobileResultsOpen ? (
-                      <ChevronUp size={14} color={PUBLIC_GLASS_THEME.purpleText} />
-                    ) : (
-                      <ChevronDown size={14} color={PUBLIC_GLASS_THEME.purpleText} />
-                    )}
-                  </View>
-                </TouchableOpacity>
-              </View>
-
-              {mobileParticipatedOpen ? participatedCard : null}
-              {mobileResultsOpen ? publishedResultsCard : null}
-            </View>
-          );
-        })()}
+              )
+            ) : null}
+          </View>
+        </View>
       </ScrollView>
       {!isStandalone ? (
         <PublicFestivalMenu currentId="candidate-profile" tenantId={routeTenant} festivalId={festivalId} />
@@ -1136,6 +1104,10 @@ const styles = StyleSheet.create({
   sectionCardFull: {
     width: '100%',
   },
+  sectionCardShrunk: {
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1144,6 +1116,25 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: PUBLIC_GLASS_THEME.hairline,
+  },
+  sectionHeaderShrunk: {
+    paddingBottom: 0,
+    borderBottomWidth: 0,
+  },
+  sectionHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  compactRowIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sectionTitle: {
     ...nativeFont('Outfit_700Bold'),
@@ -1166,72 +1157,6 @@ const styles = StyleSheet.create({
     backgroundColor: PUBLIC_GLASS_THEME.surfaceSubtle,
     borderWidth: 1,
     borderColor: PUBLIC_GLASS_THEME.glassBorder,
-  },
-  compactSectionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  compactSectionCard: {
-    flex: 1,
-    minWidth: 0,
-    borderWidth: 1,
-    borderColor: PUBLIC_GLASS_THEME.glassBorderStrong,
-    borderRadius: 20,
-    backgroundColor: PUBLIC_GLASS_THEME.glassBgStrong,
-    padding: 14,
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  compactSectionCardActiveGreen: {
-    borderWidth: 1.5,
-    borderColor: PUBLIC_GLASS_THEME.green,
-  },
-  compactSectionCardActivePurple: {
-    borderWidth: 1.5,
-    borderColor: PUBLIC_GLASS_THEME.purple,
-  },
-  compactCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  compactCardIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactCardCount: {
-    ...nativeFont('Outfit_700Bold'),
-    fontSize: 22,
-    lineHeight: 26,
-    fontWeight: '700',
-    color: PUBLIC_GLASS_THEME.ink,
-    fontVariant: ['tabular-nums'],
-  },
-  compactCardTitle: {
-    ...nativeFont('Outfit_700Bold'),
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: PUBLIC_GLASS_THEME.ink,
-  },
-  compactCardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
-    paddingTop: 6,
-    borderTopWidth: 1,
-    borderTopColor: PUBLIC_GLASS_THEME.hairline,
-  },
-  compactCardAction: {
-    ...nativeFont('Outfit_600SemiBold'),
-    fontSize: 11.5,
-    fontWeight: '600',
   },
   sectionCountPill: {
     paddingHorizontal: 11,

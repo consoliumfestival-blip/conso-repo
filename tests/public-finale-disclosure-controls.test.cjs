@@ -244,8 +244,9 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(individualHtml, /data-page="individual"/);
   assert.match(individualHtml, /id="toppers-section"/);
   assert.match(individualHtml, /id="individual-tools"/);
-  assert.match(standingsHtml, /id="standings-tabs"/);
-  assert.match(standingsHtml, /id="standings-extra"/);
+  assert.match(standingsHtml, /class="home-leaderboard__list"/);
+  assert.doesNotMatch(standingsHtml, /id="standings-tabs"|id="standings-extra"|id="standings-tools"/);
+  assert.doesNotMatch(pagesJs, /setStandingsView|standingsTabsHost|standingsExtraHost/);
 
   assert.match(pagesJs, /show_competition_grades === true/);
   assert.match(pagesJs, /show_competition_points === true/);

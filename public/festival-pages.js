@@ -30,9 +30,6 @@
   const mediaPaginationHost = document.getElementById('media-pagination');
   const toppersSection = document.getElementById('toppers-section');
   const individualTools = document.getElementById('individual-tools');
-  const standingsTabsHost = document.getElementById('standings-tabs');
-  const standingsToolsHost = document.getElementById('standings-tools');
-  const standingsExtraHost = document.getElementById('standings-extra');
   const campusCategoryHost = tenant === CAMPUS_TENANT && page === 'standings'
     ? document.getElementById('campus-category') : null;
   const campusCategoryContent = campusCategoryHost?.querySelector('#campus-category-content');
@@ -186,11 +183,6 @@
   let requestId = 0;
   let standingsLimit = 5;
   let individualLimit = 25;
-  let standingsView = params.get('view') === 'toppers'
-    ? 'toppers'
-    : params.get('view') === 'individual'
-      ? 'individual'
-      : 'units';
   const cardStore = new Map();
   const teamColorIndex = new Map();
   const mediaCardMap = new Map();
@@ -1289,103 +1281,8 @@
     }
   }
 
-  function setStandingsView(nextView) {
-    standingsView = nextView;
-    const url = new URL(location.href);
-    if (nextView === 'units') url.searchParams.delete('view');
-    else url.searchParams.set('view', nextView);
-    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-    render();
-  }
-
   function renderStandings(term) {
-    const showToppers = snapshot.settings?.is_public_visible === true
-      && snapshot.settings?.show_category_top_scorers === true;
-    const showIndividual = snapshot.settings?.is_public_visible === true
-      && snapshot.settings?.show_individual_rankings === true;
-
-    const availableTabs = [['units', 'Unit Standings']];
-    if (showToppers) availableTabs.push(['toppers', 'Category Toppers']);
-    if (showIndividual) availableTabs.push(['individual', 'Individual Rankings']);
-
-    if (!availableTabs.some(([id]) => id === standingsView)) {
-      standingsView = 'units';
-    }
-
-    if (standingsTabsHost) {
-      if (availableTabs.length > 1) {
-        standingsTabsHost.hidden = false;
-        const tabButtons = availableTabs.map(([id, label]) => {
-          const btn = el('button', `standings-tab${standingsView === id ? ' is-active' : ''}`, label);
-          btn.type = 'button';
-          btn.setAttribute('role', 'tab');
-          btn.setAttribute('aria-selected', String(standingsView === id));
-          btn.addEventListener('click', () => {
-            if (id === 'individual') individualLimit = 25;
-            setStandingsView(id);
-          });
-          return btn;
-        });
-        standingsTabsHost.replaceChildren(...tabButtons);
-      } else {
-        standingsTabsHost.hidden = true;
-        standingsTabsHost.replaceChildren();
-      }
-    }
-
-    if (standingsView === 'toppers' && showToppers && standingsExtraHost) {
-      content.hidden = true;
-      if (standingsToolsHost) standingsToolsHost.hidden = true;
-      if (filtersHost) {
-        filtersHost.hidden = true;
-        filtersHost.replaceChildren();
-      }
-      standingsExtraHost.hidden = false;
-      standingsExtraHost.replaceChildren(
-        createToppersElement(snapshot.category_top_scorers || [], {
-          onFilterCategory: showIndividual
-            ? (categoryCode) => {
-                activeFilter = String(categoryCode).toUpperCase();
-                individualLimit = 25;
-                setStandingsView('individual');
-              }
-            : null,
-        }),
-      );
-      return;
-    }
-
-    if (standingsView === 'individual' && showIndividual && standingsExtraHost) {
-      content.hidden = true;
-      if (standingsToolsHost) standingsToolsHost.hidden = false;
-      const rankings = snapshot.individual_rankings || [];
-      renderIndividualCategoryChips(rankings);
-      standingsExtraHost.hidden = false;
-      standingsExtraHost.replaceChildren(
-        createIndividualRankingsElement(rankings, {
-          term,
-          categoryFilter: activeFilter,
-          limit: individualLimit,
-          onShowMore: () => {
-            individualLimit += 25;
-            render();
-          },
-        }),
-      );
-      return;
-    }
-
-    // Default: Unit Standings
     content.hidden = false;
-    if (standingsToolsHost) standingsToolsHost.hidden = true;
-    if (filtersHost) {
-      filtersHost.hidden = true;
-      filtersHost.replaceChildren();
-    }
-    if (standingsExtraHost) {
-      standingsExtraHost.hidden = true;
-      standingsExtraHost.replaceChildren();
-    }
 
     const sorted = [...(snapshot.leaderboard || [])]
       .sort((a, b) => Number(b.total_points || 0) - Number(a.total_points || 0));
@@ -2013,15 +1910,6 @@
         toppersSection.replaceChildren();
       }
       if (individualTools) individualTools.hidden = true;
-      if (standingsTabsHost) {
-        standingsTabsHost.hidden = true;
-        standingsTabsHost.replaceChildren();
-      }
-      if (standingsToolsHost) standingsToolsHost.hidden = true;
-      if (standingsExtraHost) {
-        standingsExtraHost.hidden = true;
-        standingsExtraHost.replaceChildren();
-      }
       if (filtersHost) filtersHost.replaceChildren();
       if (mediaPaginationHost) {
         mediaPaginationHost.hidden = true;

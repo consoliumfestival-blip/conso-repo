@@ -130,7 +130,9 @@ export default function UnitRankingsPage() {
               </View>
               <View style={styles.mobileRowFooter}>
                 <Text style={styles.mobileStat}>{row.first_place_count} wins</Text>
-                <Text style={styles.mobileStat}>{row.result_count} events</Text>
+                <Text style={styles.mobileStat}>
+                  {row.result_count} events{row.grace_marks_awarded ? ` • +${formatNumber(row.grace_marks_awarded)} grace` : ''}
+                </Text>
               </View>
             </View>
           ))}
@@ -155,7 +157,9 @@ export default function UnitRankingsPage() {
             </View>
             <View style={{ flex: 2.2 }}>
               <Text style={styles.unitName}>{row.organisation_name}</Text>
-              <Text style={styles.unitMeta}>{row.result_count} counted results</Text>
+              <Text style={styles.unitMeta}>
+                {row.result_count} counted results{row.grace_marks_awarded ? ` • +${formatNumber(row.grace_marks_awarded)} grace` : ''}
+              </Text>
             </View>
             <Text style={[styles.td, { flex: 1.5 }]}>{row.district}</Text>
             <Text style={[styles.tdStrong, { flex: 1.1 }]}>{row.first_place_count}</Text>

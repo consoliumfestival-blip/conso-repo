@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { SsfCard } from '../../../components/ui/SsfCard';
@@ -10,6 +10,23 @@ import { useFestival } from '../../../core/hooks/useFestival';
 import { graceMarksService, GraceEntries, GraceWorkspace } from '../../../services/graceMarksService';
 
 type Inputs = Record<string, Record<string, string>>;
+
+function clearBrowserPublicSnapshots() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key && key.startsWith('conso_pub_snap_v2:')) keys.push(key);
+      }
+      keys.forEach((key) => storage.removeItem(key));
+    } catch {
+      // ignore storage access errors
+    }
+  }
+}
+
 export default function GraceMarksScreen() {
   const router = useRouter(), queryClient = useQueryClient();
   const { role, is_superadmin } = useAuthStore();
@@ -35,7 +52,24 @@ export default function GraceMarksScreen() {
     const value = inputs[team]?.[field.id];
     return value !== undefined && value.trim() !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= 0 && Number(value) <= field.max_marks;
   };
-  const completeTeams = teams.filter(team => fields.length > 0 && fields.every(field => isValid(team.id, field))).length;
+  const teamComplete = (teamId: string) => fields.length > 0 && fields.every(field => isValid(teamId, field));
+  const teamTotal = (teamId: string) => fields.reduce((total, field) => total + Number(inputs[teamId]?.[field.id] ?? 0), 0);
+  const hasEmptyPending = teams.some(team => fields.some(field => (inputs[team.id]?.[field.id] ?? '').trim() === ''));
+  const fillPendingWithZero = () => {
+    const next: Inputs = {};
+    teams.forEach(team => {
+      next[team.id] = { ...(inputs[team.id] ?? {}) };
+      fields.forEach(field => {
+        if ((next[team.id][field.id] ?? '').trim() === '') {
+          next[team.id][field.id] = '0';
+        }
+      });
+    });
+    setFailure('');
+    setMessage('');
+    setLocal(next);
+  };
+  const completeTeams = teams.filter(team => teamComplete(team.id)).length;
   const complete = teams.length > 0 && fields.length > 0 && completeTeams === teams.length;
   const alreadySubmitted = !local && workspace?.last_submission?.revision === workspace?.revision
     && workspace?.last_submission?.config_version === workspace?.config_version;
@@ -53,8 +87,21 @@ export default function GraceMarksScreen() {
     return entries;
   };
   const invalidateTotals = async () => {
+    clearBrowserPublicSnapshots();
     await queryClient.invalidateQueries({ predicate: q => Array.isArray(q.queryKey)
-      && ['admin-leaderboard', 'public-leaderboard', 'leaderboard', 'leaderboard-preview', 'public-published-results', 'festival-results', 'team-standings', 'team-leader-standings', 'unitProfile'].includes(String(q.queryKey[0])) });
+      && [
+        'admin-leaderboard',
+        'public-leaderboard',
+        'public-snapshot',
+        'public-snapshot-version',
+        'leaderboard',
+        'leaderboard-preview',
+        'public-published-results',
+        'festival-results',
+        'team-standings',
+        'team-leader-standings',
+        'unitProfile',
+      ].includes(String(q.queryKey[0])) });
   };
   const save = async (finalize: boolean) => {
     if (!workspace || !festival) return;
@@ -86,11 +133,21 @@ export default function GraceMarksScreen() {
       <Text className="font-poppins text-ui-text mb-3">Enable grace marks and add fields with their maximum marks in Points Configuration.</Text>
       <SsfButton label="Points Configuration" variant="outline" onPress={() => router.push('/(admin)/settings/points' as any)} />
     </SsfCard> : <>
-      <View className="flex-row flex-wrap gap-2 mb-4">{teams.map(team =>
-        <TouchableOpacity key={team.id} onPress={() => setSelected(team.id)} accessibilityRole="button"
-          accessibilityState={{ selected: currentTeam?.id === team.id }} className={'rounded-lg border px-3 py-2 ' + (currentTeam?.id === team.id ? 'bg-button-primary border-button-border' : 'bg-core-surface-white border-ui-border')}>
-          <Text className={'font-poppins-bold text-xs ' + (currentTeam?.id === team.id ? 'text-button-foreground' : 'text-ui-text')}>{team.name}</Text>
-        </TouchableOpacity>)}</View>
+      <View className="flex-row flex-wrap items-center justify-between gap-2 mb-3">
+        <View className="flex-row flex-wrap gap-2 flex-1">{teams.map(team => {
+          const isSelected = currentTeam?.id === team.id;
+          const isTeamDone = teamComplete(team.id);
+          return <TouchableOpacity key={team.id} onPress={() => setSelected(team.id)} accessibilityRole="button"
+            accessibilityState={{ selected: isSelected }} className={'rounded-lg border px-3 py-2 ' + (isSelected ? 'bg-button-primary border-button-border' : 'bg-core-surface-white border-ui-border')}>
+            <Text className={'font-poppins-bold text-xs ' + (isSelected ? 'text-button-foreground' : 'text-ui-text')}>
+              {team.name}{isTeamDone ? ` (${teamTotal(team.id)})` : ''}
+            </Text>
+          </TouchableOpacity>;
+        })}</View>
+        {hasEmptyPending && teams.length > 0 && (
+          <SsfButton size="sm" variant="outline" label="Fill 0 for pending" onPress={fillPendingWithZero} disabled={working} />
+        )}
+      </View>
       {!teams.length && <Text className="font-poppins text-ui-text-muted mb-4">No participating teams are available.</Text>}
       {currentTeam && <SsfCard className="mb-4"><Text className="font-poppins-bold text-lg text-ui-text mb-4">{currentTeam.name}</Text>
         {fields.map(field => {
@@ -99,18 +156,26 @@ export default function GraceMarksScreen() {
             <View className="flex-1 min-w-[140px]"><Text className="font-poppins-bold text-sm text-ui-text">{field.name}</Text>
               <Text className="font-poppins text-xs text-ui-text-muted">Maximum: {field.max_marks}</Text></View>
             <SsfInput accessibilityLabel={currentTeam.name + ' ' + field.name} keyboardType="numeric" value={value}
-              className="w-28 mb-0" style={{ minHeight: 40, minWidth: 0, width: 0 }}
+              placeholder="0"
+              className="w-28 mb-0" style={{ minHeight: 40, minWidth: 0, width: 0, paddingHorizontal: 12 }}
               error={value.trim() !== '' && !isValid(currentTeam.id, field) ? 'Check maximum' : undefined}
               onChangeText={text => { setMessage(''); setLocal({ ...inputs, [currentTeam.id]: { ...inputs[currentTeam.id], [field.id]: text } }); }} />
           </View>;
         })}
       </SsfCard>}
-      <SsfCard className="mb-4"><Text className="font-poppins-bold text-sm text-ui-text mb-3">Completion: {completeTeams}/{teams.length} teams</Text>
-        {teams.map(team => <View key={team.id} className="flex-row justify-between gap-3 py-2 border-t border-ui-border">
-          <Text className="font-poppins text-xs text-ui-text flex-1">{team.name}</Text>
-          <Text className="font-poppins text-xs text-ui-text-muted">{fields.every(field => isValid(team.id, field))
-            ? fields.reduce((total, field) => total + Number(inputs[team.id][field.id]), 0) + ' draft points' : 'Pending'}</Text>
-        </View>)}
+      <SsfCard className="mb-4">
+        <View className="flex-row flex-wrap items-center justify-between gap-2 mb-3">
+          <Text className="font-poppins-bold text-sm text-ui-text">Completion: {completeTeams}/{teams.length} teams</Text>
+          {hasEmptyPending && teams.length > 0 && (
+            <Text className="font-poppins text-xs text-ui-text-muted">Tap a team or use "Fill 0 for pending" before All Submit.</Text>
+          )}
+        </View>
+        {teams.map(team => <TouchableOpacity key={team.id} accessibilityRole="button" onPress={() => setSelected(team.id)}
+          className="flex-row justify-between items-center gap-3 py-2.5 border-t border-ui-border">
+          <Text className={'font-poppins text-xs flex-1 ' + (currentTeam?.id === team.id ? 'font-poppins-bold text-ui-text' : 'text-ui-text')}>{team.name}</Text>
+          <Text className="font-poppins text-xs text-ui-text-muted">{teamComplete(team.id)
+            ? teamTotal(team.id) + ' draft points' : 'Pending — tap to enter'}</Text>
+        </TouchableOpacity>)}
         {workspace.draft_config_version !== workspace.config_version && workspace.revision > 0 &&
           <Text className="font-poppins text-xs text-core-warning-amber-800 mt-3">Configuration changed. Review the fields and save the draft again before submission.</Text>}
         {!!workspace.last_submission && <Text className="font-poppins text-xs text-ui-text-muted mt-3">Last final submission: {new Date(workspace.last_submission.created_at).toLocaleString()}</Text>}

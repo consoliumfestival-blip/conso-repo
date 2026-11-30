@@ -191,7 +191,7 @@ const toOrganisationRows = (
     const stats = orgStats.get(orgId) || { points: 0, results: 0, firstPlaces: 0 };
     const totalPoints = useOfficialTeamPoints
       ? row.total_points
-      : stats.points + (row.grace_marks_awarded || 0);
+      : stats.points;
     const resultCount = useOfficialTeamPoints ? row.result_count : stats.results;
     const firstPlaces = useOfficialTeamPoints ? row.first_place_count : stats.firstPlaces;
 

@@ -26,6 +26,7 @@ import {
   Sparkles,
   Trophy,
   UserRound,
+  XCircle,
 } from 'lucide-react-native';
 import { usePublicCandidateProfile } from '../../core/hooks/useParticipants';
 import {
@@ -163,6 +164,24 @@ export default function PublicCandidateProfileScreen() {
       });
     }
   }, [isStandalone, loggedOutInApp, slug, candidate?.profile, routeTenant, festivalId, router]);
+
+  const cancelledItems = useMemo(() => {
+    const items = candidate?.participated_items ?? [];
+    if (items.length === 0) return [];
+    const hasExplicitFlag = items.some((item) => typeof item.checkin_cancelled === 'boolean');
+    if (hasExplicitFlag) {
+      return items.filter((item) => item.checkin_cancelled === true);
+    }
+    const results = candidate?.published_results ?? [];
+    if (results.length === 0) return [];
+    const publishedKeys = new Set(
+      results.map((r) => r.item_id || `${r.item_name}|${r.item_name_ml}`)
+    );
+    return items.filter((item) => {
+      const key = item.item_id || `${item.item_name}|${item.item_name_ml}`;
+      return !publishedKeys.has(key);
+    });
+  }, [candidate]);
 
   const stats = useMemo(() => {
     const results = candidate?.published_results ?? [];
@@ -714,6 +733,40 @@ export default function PublicCandidateProfileScreen() {
               )
             ) : null}
           </View>
+
+          {cancelledItems.length > 0 ? (
+            <View style={[styles.sectionCard, styles.sectionCardRed, webGlassSurface(18), isDesktop ? { flex: 1 } : styles.sectionCardFull]}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Cancelled Items</Text>
+                <View style={styles.sectionCountPill}>
+                  <Text style={styles.sectionCountText}>{cancelledItems.length}</Text>
+                </View>
+              </View>
+              <Text style={styles.sectionNote}>
+                Registered items that were cancelled or not participated in.
+              </Text>
+              {cancelledItems.map((item, idx) => (
+                <View
+                  key={item.registration_id}
+                  style={[styles.itemRow, idx === 0 && styles.rowFirst]}
+                >
+                  <View style={[styles.itemIcon, { backgroundColor: PUBLIC_GLASS_THEME.redSoft, borderColor: PUBLIC_GLASS_THEME.redBorder }]}>
+                    <XCircle size={16} color={PUBLIC_GLASS_THEME.redText} />
+                  </View>
+                  <View style={styles.itemMain}>
+                    <Text style={styles.itemName} numberOfLines={2}>
+                      {item.item_name_ml || item.item_name}
+                    </Text>
+                    <Text style={styles.itemMeta}>
+                      {item.entry_kind === 'general_team'
+                        ? `General group · Chest ${item.entry_chest_number || '—'} · Non-participated`
+                        : `${(item.category_codes || []).join(' / ') || 'General'} · ${item.participation_type}`}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
       {!isStandalone ? (
@@ -1106,6 +1159,21 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web'
       ? { backgroundImage: 'linear-gradient(155deg, rgba(109, 40, 217, 0.10), rgba(37, 99, 235, 0.06), rgba(255, 255, 255, 0.84))' } as any
       : {}),
+  },
+  sectionCardRed: {
+    borderColor: PUBLIC_GLASS_THEME.redBorder,
+    backgroundColor: PUBLIC_GLASS_THEME.redSoft,
+    ...(Platform.OS === 'web'
+      ? { backgroundImage: 'linear-gradient(155deg, rgba(225, 29, 72, 0.09), rgba(255, 255, 255, 0.84))' } as any
+      : {}),
+  },
+  sectionNote: {
+    ...nativeFont('Outfit_400Regular'),
+    color: PUBLIC_GLASS_THEME.inkMuted,
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 10,
+    marginBottom: 4,
   },
   sectionCardFull: {
     width: '100%',

@@ -40,6 +40,7 @@ export type PublicCandidateProfile = {
     category_codes: string[];
     participation_type: string;
     status: string;
+    checkin_cancelled?: boolean;
   }[];
   published_results: {
     result_id: string;

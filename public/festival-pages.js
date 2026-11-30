@@ -884,8 +884,8 @@
       }
       panel.append(rows);
 
-      const previewBar = el('div', `result-card__poster-bar${matchedPosters.length ? ' is-ready' : ' is-empty'}`);
       if (matchedPosters.length > 0) {
+        const previewBar = el('div', 'result-card__poster-bar is-ready');
         const leadPoster = matchedPosters[0];
         const thumbImg = document.createElement('img');
         thumbImg.className = 'result-card__poster-thumb';
@@ -906,15 +906,8 @@
           el('small', '', 'Tap card to preview & download'),
         );
         previewBar.append(thumbImg, previewMeta, el('span', 'result-card__poster-cta', 'Open →'));
-      } else {
-        const emptyMeta = el('div', 'result-card__poster-meta');
-        emptyMeta.append(
-          el('strong', '', 'Preview not available'),
-          el('small', '', 'പ്രിവ്യൂ ലഭ്യല്ല · Tap for result card'),
-        );
-        previewBar.append(emptyMeta);
+        panel.append(previewBar);
       }
-      panel.append(previewBar);
 
       frag.append(panel);
       count++;

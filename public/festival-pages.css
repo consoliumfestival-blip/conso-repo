@@ -1025,13 +1025,31 @@ body[data-page="schedule"] .sub-main {
 
 body[data-page="results"] .glass-grid {
   align-items: stretch;
-  grid-auto-rows: 1fr;
 }
 
 body[data-page="results"] .glass-panel {
   display: flex;
   flex-direction: column;
   height: 100%;
+  padding: 18px 20px;
+}
+
+body[data-page="results"] .glass-panel > h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body[data-page="results"] .glass-row strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body[data-page="results"] .glass-row small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (min-width: 1080px) {

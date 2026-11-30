@@ -16,6 +16,11 @@ export type LeaderboardControlsDraft = {
   posterTopCount: number;
   showIndividualRankings: boolean;
   showCompetitionPointsGrades: boolean;
+  showCompetitionGrades: boolean;
+  showCompetitionPoints: boolean;
+  showAllGradeWinners: boolean;
+  showCategoryTopScorers: boolean;
+  showCandidatePointsGrades: boolean;
   teamPointStatus: string;
   publicFestivalName: string;
   rankingMode: 'ALL' | 'LIMITED';
@@ -38,6 +43,11 @@ export type NormalizedLeaderboardSettingsPayload = {
   poster_top_count: number;
   show_individual_rankings: boolean;
   show_competition_points_grades: boolean;
+  show_competition_grades: boolean;
+  show_competition_points: boolean;
+  show_all_grade_winners: boolean;
+  show_category_top_scorers: boolean;
+  show_candidate_points_grades: boolean;
   team_point_status: string | null;
   public_festival_name: string | null;
   ranking_mode: 'ALL' | 'LIMITED';
@@ -163,6 +173,11 @@ export const normalizeSavedLeaderboardSettings = (
     poster_top_count: saved?.poster_top_count || 3,
     show_individual_rankings: saved?.show_individual_rankings ?? true,
     show_competition_points_grades: saved?.show_competition_points_grades ?? true,
+    show_competition_grades: saved?.show_competition_grades ?? false,
+    show_competition_points: saved?.show_competition_points ?? false,
+    show_all_grade_winners: saved?.show_all_grade_winners ?? false,
+    show_category_top_scorers: saved?.show_category_top_scorers ?? false,
+    show_candidate_points_grades: saved?.show_candidate_points_grades ?? false,
     team_point_status: saved?.team_point_status?.trim() || null,
     public_festival_name: saved?.public_festival_name?.trim() || null,
     ranking_mode: rankingMode,
@@ -195,6 +210,11 @@ export const createDraftFromSettings = (
     posterTopCount: canonical.poster_top_count,
     showIndividualRankings: canonical.show_individual_rankings,
     showCompetitionPointsGrades: canonical.show_competition_points_grades,
+    showCompetitionGrades: canonical.show_competition_grades,
+    showCompetitionPoints: canonical.show_competition_points,
+    showAllGradeWinners: canonical.show_all_grade_winners,
+    showCategoryTopScorers: canonical.show_category_top_scorers,
+    showCandidatePointsGrades: canonical.show_candidate_points_grades,
     teamPointStatus: canonical.team_point_status ?? '',
     publicFestivalName: canonical.public_festival_name ?? '',
     rankingMode: canonical.ranking_mode,
@@ -222,6 +242,11 @@ export const buildLeaderboardSettingsPayload = (
     poster_top_count: draft.posterTopCount,
     show_individual_rankings: draft.showIndividualRankings,
     show_competition_points_grades: draft.showCompetitionPointsGrades,
+    show_competition_grades: draft.showCompetitionGrades,
+    show_competition_points: draft.showCompetitionPoints,
+    show_all_grade_winners: draft.showAllGradeWinners,
+    show_category_top_scorers: draft.showCategoryTopScorers,
+    show_candidate_points_grades: draft.showCandidatePointsGrades,
     team_point_status: draft.teamPointStatus.trim() || null,
     public_festival_name: draft.publicFestivalName.trim() || null,
     ranking_mode: rankingMode,
@@ -229,6 +254,20 @@ export const buildLeaderboardSettingsPayload = (
     limit_public_results: draft.limitPublicResults,
   };
 };
+
+export const applyFinaleRevealPreset = (
+  draft: LeaderboardControlsDraft,
+  enable: boolean,
+): LeaderboardControlsDraft => ({
+  ...draft,
+  showCompetitionGrades: enable,
+  showCompetitionPoints: enable,
+  showAllGradeWinners: enable,
+  showCandidatePointsGrades: enable,
+  showIndividualRankings: enable,
+  showCategoryTopScorers: enable,
+  showCompetitionPointsGrades: enable,
+});
 
 export const validateLeaderboardDraft = (draft: LeaderboardControlsDraft): string | null => {
   if (draft.rankingMode === 'LIMITED' && parsePositiveInt(draft.itemLimit) === null) {
@@ -246,7 +285,7 @@ export const getChangedSettingLabels = (
   const changed: string[] = [];
 
   if (next.is_public_visible !== base.is_public_visible) changed.push('Public Visibility');
-  if (next.show_individual_rankings !== base.show_individual_rankings) changed.push('Individual Rankings');
+  if (next.show_individual_rankings !== base.show_individual_rankings) changed.push('Public Individual Rankings');
   if (next.public_festival_name !== base.public_festival_name) changed.push('Public Festival Name');
 
   const invalidLimited = draft.rankingMode === 'LIMITED' && parsePositiveInt(draft.itemLimit) === null;
@@ -267,8 +306,23 @@ export const getChangedSettingLabels = (
   if (next.preview_visibility !== base.preview_visibility) changed.push('Preview Mode');
   if (next.show_timestamps !== base.show_timestamps) changed.push('Show Timestamps');
   if (next.show_grade_summary !== base.show_grade_summary) changed.push('Grade Summary');
+  if (next.show_competition_grades !== base.show_competition_grades) {
+    changed.push('Competition Grades (1st/2nd/3rd)');
+  }
+  if (next.show_competition_points !== base.show_competition_points) {
+    changed.push('Competition Points (1st/2nd/3rd)');
+  }
+  if (next.show_all_grade_winners !== base.show_all_grade_winners) {
+    changed.push('All Grade Winners (Popup)');
+  }
+  if (next.show_candidate_points_grades !== base.show_candidate_points_grades) {
+    changed.push('Candidate Profile Points & Grades');
+  }
+  if (next.show_category_top_scorers !== base.show_category_top_scorers) {
+    changed.push('Category Toppers (1st/2nd/3rd)');
+  }
   if (next.show_competition_points_grades !== base.show_competition_points_grades) {
-    changed.push('Competition Points & Grades');
+    changed.push('Legacy Competition Points & Grades');
   }
   if (next.poster_enabled !== base.poster_enabled) changed.push('Poster Generation');
   if (next.poster_top_count !== base.poster_top_count) changed.push('Poster Top Rank Limit');

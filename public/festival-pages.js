@@ -13,9 +13,9 @@
   const festivalId = params.get('festival_id');
 
   const page = document.body.dataset.page || '';
-  if (tenant === CAMPUS_TENANT && (page === 'results' || page === 'standings')) {
+  if (tenant === CAMPUS_TENANT && (page === 'results' || page === 'standings' || page === 'individual')) {
     document.body.classList.add('campus-festival-page');
-    document.title = `${page === 'results' ? 'Results' : 'Standings'} · Campus`;
+    document.title = `${page === 'results' ? 'Results' : page === 'individual' ? 'Individual' : 'Standings'} · Campus`;
     const eyebrow = document.querySelector('.sub-eyebrow');
     if (eyebrow) eyebrow.textContent = 'Campus festival';
     const lede = document.querySelector('.sub-lede');
@@ -28,6 +28,11 @@
   const refreshBtn = document.getElementById('refresh');
   const featuredHost = document.getElementById('featured');
   const mediaPaginationHost = document.getElementById('media-pagination');
+  const toppersSection = document.getElementById('toppers-section');
+  const individualTools = document.getElementById('individual-tools');
+  const standingsTabsHost = document.getElementById('standings-tabs');
+  const standingsToolsHost = document.getElementById('standings-tools');
+  const standingsExtraHost = document.getElementById('standings-extra');
   const campusCategoryHost = tenant === CAMPUS_TENANT && page === 'standings'
     ? document.getElementById('campus-category') : null;
   const campusCategoryContent = campusCategoryHost?.querySelector('#campus-category-content');
@@ -36,6 +41,16 @@
   let campusCategoryRevision = null;
   let campusCategoryRows = [];
   let campusCategoryRequest = 0;
+
+  const isDefaultTenantScope = tenant === DEFAULT_TENANT;
+  function buildCandidateProfileUrl(slug) {
+    const clean = String(slug || '').trim();
+    if (!clean) return null;
+    const url = new URL(`/candidate/${encodeURIComponent(clean)}`, location.origin);
+    if (!isDefaultTenantScope) url.searchParams.set('tenant_id', tenant);
+    if (festivalId) url.searchParams.set('festival_id', festivalId);
+    return url.pathname + url.search;
+  }
 
   const TEAM_PALETTE = ['#6D28D9', '#E11D48', '#2563EB', '#10B981', '#F59E0B'];
   const TEAM_COLOR_RULES = [
@@ -85,8 +100,32 @@
     content.replaceChildren(el('div', `empty${isError ? ' error' : ''}`, text));
   };
 
+  function sanitizeIndividualRow(r) {
+    return {
+      rank: Number(r.rank || 0),
+      category_rank: r.category_rank == null ? undefined : Number(r.category_rank),
+      participant_id: r.participant_id ?? null,
+      participant_name: String(r.participant_name || ''),
+      chest_number: String(r.chest_number || ''),
+      organisation_id: r.organisation_id ?? null,
+      organisation_name: String(r.organisation_name || ''),
+      category_code: typeof r.category_code === 'string' ? r.category_code : 'GENERAL',
+      profile_slug: typeof r.profile_slug === 'string' && r.profile_slug.trim() ? r.profile_slug.trim() : null,
+      total_points: Number(r.total_points || 0),
+      result_count: Number(r.result_count || 0),
+      first_places: Number(r.first_places || 0),
+      second_places: Number(r.second_places || 0),
+      third_places: Number(r.third_places || 0),
+      grade_a_plus_count: Number(r.grade_a_plus_count || 0),
+      grade_a_count: Number(r.grade_a_count || 0),
+      grade_b_count: Number(r.grade_b_count || 0),
+      grade_c_count: Number(r.grade_c_count || 0),
+    };
+  }
+
   function sanitizePublicSnapshot(data) {
     return {
+      _schema: 3,
       tenant_id: data.tenant_id ?? null,
       festival_id: data.festival_id ?? null,
       revision: data.revision ?? null,
@@ -95,20 +134,26 @@
       features: data.features ?? null,
       settings: data.settings ?? null,
       schedules: Array.isArray(data.schedules) ? data.schedules : [],
-      results: (Array.isArray(data.results) ? data.results : [])
-        .filter((r) => [1, 2, 3].includes(Number(r.rank)))
-        .map((r) => ({
-          result_id: r.result_id ?? null,
-          item_id: r.item_id ?? null,
-          item_code: String(r.item_code || ''),
-          item_name: String(r.item_name || ''),
-          item_name_ml: String(r.item_name_ml || ''),
-          is_group: r.is_group === true,
-          item_category_codes: Array.isArray(r.item_category_codes) ? r.item_category_codes : [],
-          organisation_name: String(r.organisation_name || ''),
-          participant_name: String(r.participant_name || ''),
-          rank: Number(r.rank),
-        })),
+      results: (Array.isArray(data.results) ? data.results : []).map((r) => ({
+        result_id: r.result_id ?? null,
+        item_id: r.item_id ?? null,
+        item_code: String(r.item_code || ''),
+        item_name: String(r.item_name || ''),
+        item_name_ml: String(r.item_name_ml || ''),
+        is_group: r.is_group === true,
+        item_category_codes: Array.isArray(r.item_category_codes) ? r.item_category_codes : [],
+        organisation_name: String(r.organisation_name || ''),
+        participant_id: r.participant_id ?? null,
+        participant_name: String(r.participant_name || ''),
+        participant_profile_slug: typeof r.participant_profile_slug === 'string' && r.participant_profile_slug.trim()
+          ? r.participant_profile_slug.trim()
+          : null,
+        chest_number: String(r.chest_number || ''),
+        participant_category_code: typeof r.participant_category_code === 'string' ? r.participant_category_code : null,
+        rank: r.rank == null ? null : Number(r.rank),
+        grade: typeof r.grade === 'string' && r.grade.trim() ? r.grade.trim().toUpperCase() : null,
+        points_awarded: r.points_awarded == null ? null : Number(r.points_awarded),
+      })),
       leaderboard: (Array.isArray(data.leaderboard) ? data.leaderboard : []).map((row) => ({
         organisation_id: row.organisation_id ?? null,
         organisation_name: String(row.organisation_name || 'Unit'),
@@ -124,17 +169,13 @@
         grace_marks_awarded: Number(row.grace_marks_awarded || 0),
       })),
       individual_rankings: Array.isArray(data.individual_rankings)
-        ? data.individual_rankings.map((r) => ({
-            rank: Number(r.rank || 0),
-            participant_name: String(r.participant_name || ''),
-            organisation_name: String(r.organisation_name || ''),
-            category_code: typeof r.category_code === 'string' ? r.category_code : null,
-            profile_slug: typeof r.profile_slug === 'string' ? r.profile_slug : null,
-            result_count: Number(r.result_count || 0),
-            first_places: Number(r.first_places || 0),
-            second_places: Number(r.second_places || 0),
-            third_places: Number(r.third_places || 0),
-            available_category_codes: Array.isArray(r.available_category_codes) ? r.available_category_codes : [],
+        ? data.individual_rankings.map(sanitizeIndividualRow)
+        : [],
+      category_top_scorers: Array.isArray(data.category_top_scorers)
+        ? data.category_top_scorers.map((group) => ({
+            category_code: String(group.category_code || 'GENERAL'),
+            category_label: String(group.category_label || group.category_code || 'General'),
+            toppers: Array.isArray(group.toppers) ? group.toppers.map(sanitizeIndividualRow) : [],
           }))
         : [],
     };
@@ -144,6 +185,12 @@
   let activeFilter = 'all';
   let requestId = 0;
   let standingsLimit = 5;
+  let individualLimit = 25;
+  let standingsView = params.get('view') === 'toppers'
+    ? 'toppers'
+    : params.get('view') === 'individual'
+      ? 'individual'
+      : 'units';
   const cardStore = new Map();
   const teamColorIndex = new Map();
   const mediaCardMap = new Map();
@@ -431,6 +478,15 @@
     filtersHost.replaceChildren(...chips);
   }
 
+  function syncIndividualNavVisibility(data) {
+    const enabled = data?.features?.public_page === true
+      && data?.features?.public_leaderboard === true
+      && data?.features?.sections?.results === true
+      && data?.settings?.is_public_visible === true
+      && (data?.settings?.show_individual_rankings === true || data?.settings?.show_category_top_scorers === true);
+    window.__consoSetIndividualNavVisible?.(enabled);
+  }
+
   function isVisible(data) {
     if (page === 'news' || page === 'brochure') return false;
     if (page === 'media') return data.enabled === true;
@@ -441,6 +497,12 @@
       return data.features.sections?.results === true
         && data.features.public_leaderboard === true
         && data.settings?.is_public_visible === true;
+    }
+    if (page === 'individual') {
+      return data.features.sections?.results === true
+        && data.features.public_leaderboard === true
+        && data.settings?.is_public_visible === true
+        && (data.settings?.show_individual_rankings === true || data.settings?.show_category_top_scorers === true);
     }
     if (page === 'results') {
       return data.settings?.is_public_visible === true && data.features.sections?.results === true;
@@ -549,7 +611,60 @@
     return labels.join(' · ') || 'General';
   }
 
-  function openResultPopup(first, sortedResults, matchedPosters) {
+  const GRADE_ORDER = { 'A+': 1, A: 2, B: 3, C: 4 };
+  function gradeSortWeight(grade) {
+    const key = String(grade || '').trim().toUpperCase();
+    return GRADE_ORDER[key] || 99;
+  }
+
+  function gradePillClass(grade) {
+    const key = String(grade || '').trim().toUpperCase();
+    if (key === 'A+') return 'grade-pill grade-pill--aplus';
+    if (key === 'A') return 'grade-pill grade-pill--a';
+    if (key === 'B') return 'grade-pill grade-pill--b';
+    if (key === 'C') return 'grade-pill grade-pill--c';
+    return 'grade-pill';
+  }
+
+  function createParticipantNameNode(res, stopPropagation = false) {
+    const label = res.participant_name || res.organisation_name || 'Published entry';
+    const profileUrl = !res.is_group ? buildCandidateProfileUrl(res.participant_profile_slug || res.profile_slug) : null;
+    if (!profileUrl) return el('strong', '', label);
+    const link = el('a', 'candidate-link', label);
+    link.href = profileUrl;
+    link.setAttribute('aria-label', `Open ${label}'s candidate profile`);
+    if (stopPropagation) {
+      link.addEventListener('click', (e) => {
+        e.stopPropagation();
+      });
+    }
+    return link;
+  }
+
+  function buildResultBadges(res, { showGrades, showPoints, isPodium }) {
+    const wrap = el('div', 'result-badges');
+    if (isPodium) {
+      const rankNum = Number(res.rank);
+      const placeLabel = rankNum === 1 ? '1st' : rankNum === 2 ? '2nd' : rankNum === 3 ? '3rd' : '';
+      if (placeLabel) {
+        wrap.append(el('span', 'glass-points', (showGrades || showPoints) ? placeLabel : `${placeLabel} Place`));
+      }
+    }
+    if (showGrades && res.grade) {
+      wrap.append(el('span', gradePillClass(res.grade), res.grade));
+    }
+    const pts = Number(res.points_awarded);
+    if (showPoints && Number.isFinite(pts) && pts > 0) {
+      wrap.append(el('span', 'points-pill', `+${pts} pts`));
+    }
+    return wrap;
+  }
+
+  function openResultPopup(first, podiumResults, gradeWinnerResults, matchedPosters) {
+    const showGrades = snapshot?.settings?.show_competition_grades === true;
+    const showPoints = snapshot?.settings?.show_competition_points === true;
+    const showAllGradeWinners = snapshot?.settings?.show_all_grade_winners === true;
+
     modal.className = 'glass-modal result-modal';
     const card = el('div', 'glass-modal__dialog result-modal__card');
 
@@ -571,19 +686,58 @@
       : null;
 
     const podiumRows = el('div', 'glass-rows result-modal__podium');
-    for (const res of sortedResults) {
+    for (const res of podiumResults) {
       const rankNum = Number(res.rank);
       const rowNode = el('div', 'glass-row');
       const rankBadge = el('span', 'glass-rank', Number.isFinite(rankNum) ? rankNum : '–');
       if (Number.isFinite(rankNum)) rankBadge.dataset.rank = String(rankNum);
       const info = el('div');
+      const subParts = [res.organisation_name || '', res.chest_number ? `#${res.chest_number}` : ''].filter(Boolean);
       info.append(
-        el('strong', '', res.participant_name || res.organisation_name || 'Published entry'),
-        el('small', '', res.organisation_name || ''),
+        createParticipantNameNode(res, false),
+        el('small', '', subParts.join(' · ')),
       );
-      const placeLabel = rankNum === 1 ? '1st Place' : rankNum === 2 ? '2nd Place' : rankNum === 3 ? '3rd Place' : '';
-      rowNode.append(rankBadge, info, el('span', 'glass-points', placeLabel));
+      rowNode.append(
+        rankBadge,
+        info,
+        buildResultBadges(res, { showGrades, showPoints, isPodium: true }),
+      );
       podiumRows.append(rowNode);
+    }
+
+    let gradesSection = null;
+    if (showAllGradeWinners && Array.isArray(gradeWinnerResults) && gradeWinnerResults.length > 0) {
+      gradesSection = el('div', 'result-modal__grades');
+      const gradesHead = el('div', 'result-modal__grades-head');
+      gradesHead.append(
+        el('h3', 'result-modal__section-title', `All Grade Winners (${gradeWinnerResults.length})`),
+        el('span', 'meta-pill result-modal__grades-hint', 'Scroll to view all'),
+      );
+      const scrollBox = el('div', 'result-modal__grades-scroll');
+      scrollBox.setAttribute('tabindex', '0');
+      scrollBox.setAttribute('aria-label', 'Scrollable list of all grade winners');
+
+      for (const res of gradeWinnerResults) {
+        const gRow = el('div', 'grade-winner-row');
+        const gBadge = el('span', gradePillClass(res.grade), res.grade || '–');
+        const gInfo = el('div', 'grade-winner-row__info');
+        const metaParts = [
+          res.organisation_name || '',
+          res.chest_number ? `#${res.chest_number}` : '',
+        ].filter(Boolean);
+        gInfo.append(
+          createParticipantNameNode(res, false),
+          el('small', '', metaParts.join(' · ')),
+        );
+        gRow.append(gBadge, gInfo);
+        const pts = Number(res.points_awarded);
+        if (showPoints && Number.isFinite(pts) && pts > 0) {
+          gRow.append(el('span', 'points-pill', `+${pts} pts`));
+        }
+        scrollBox.append(gRow);
+      }
+
+      gradesSection.append(gradesHead, scrollBox);
     }
 
     const posterSection = el('div', 'result-modal__posters');
@@ -626,7 +780,9 @@
 
     card.append(top, titleEl);
     if (subEl) card.append(subEl);
-    card.append(podiumRows, posterSection);
+    if (podiumResults.length > 0) card.append(podiumRows);
+    if (gradesSection) card.append(gradesSection);
+    card.append(posterSection);
     modal.replaceChildren(card);
     modal.hidden = false;
     document.documentElement.style.overflow = 'hidden';
@@ -634,16 +790,26 @@
   }
 
   function renderResults(term) {
-    const allResults = (snapshot.results || []).filter((r) => [1, 2, 3].includes(Number(r.rank)));
+    const showGrades = snapshot?.settings?.show_competition_grades === true;
+    const showPoints = snapshot?.settings?.show_competition_points === true;
+    const showAllGradeWinners = snapshot?.settings?.show_all_grade_winners === true;
+
+    const allRows = Array.isArray(snapshot.results) ? snapshot.results : [];
+    const relevantRows = allRows.filter((r) => {
+      const rankNum = Number(r.rank);
+      if ([1, 2, 3].includes(rankNum)) return true;
+      return showAllGradeWinners && Boolean(r.grade);
+    });
+
     const catSet = new Set();
-    for (const r of allResults) {
+    for (const r of relevantRows) {
       for (const c of r.item_category_codes || []) catSet.add(c);
     }
     const chipList = [['all', 'All Categories'], ...Array.from(catSet).map((c) => [c, formatCategoryLabel(c) || c])];
     renderFilterChips(chipList);
 
     const groups = new Map();
-    for (const result of allResults) {
+    for (const result of relevantRows) {
       if (activeFilter !== 'all' && !(result.item_category_codes || []).includes(activeFilter)) continue;
       const key = `${result.item_id}:${(result.item_category_codes || []).join(',')}`;
       if (!groups.has(key)) groups.set(key, []);
@@ -655,17 +821,41 @@
     for (const [, results] of groups.entries()) {
       const first = results[0];
       const categoryDisplay = formatCategoryList(first.item_category_codes);
-      if (term && !results.some((r) => [r.item_name, r.item_name_ml, r.item_code, r.participant_name, r.organisation_name, categoryDisplay, ...(r.item_category_codes || [])]
-        .some((v) => String(v || '').toLocaleLowerCase().includes(term)))) continue;
+      if (term && !results.some((r) => [
+        r.item_name,
+        r.item_name_ml,
+        r.item_code,
+        r.participant_name,
+        r.chest_number,
+        r.organisation_name,
+        r.grade,
+        categoryDisplay,
+        ...(r.item_category_codes || []),
+      ].some((v) => String(v || '').toLocaleLowerCase().includes(term)))) continue;
 
-      const sortedResults = [...results].sort((a, b) => Number(a.rank ?? 999) - Number(b.rank ?? 999));
-      const matchedPosters = findPostersForResultGroup(sortedResults);
+      const podiumResults = results
+        .filter((r) => [1, 2, 3].includes(Number(r.rank)))
+        .sort((a, b) => Number(a.rank ?? 999) - Number(b.rank ?? 999));
+
+      const gradeWinnerResults = showAllGradeWinners
+        ? results
+            .filter((r) => ![1, 2, 3].includes(Number(r.rank)) && Boolean(r.grade))
+            .sort((a, b) =>
+              gradeSortWeight(a.grade) - gradeSortWeight(b.grade)
+              || Number(b.points_awarded || 0) - Number(a.points_awarded || 0)
+              || String(a.participant_name || '').localeCompare(String(b.participant_name || '')),
+            )
+        : [];
+
+      if (podiumResults.length === 0 && gradeWinnerResults.length === 0) continue;
+
+      const matchedPosters = findPostersForResultGroup(results);
 
       const panel = el('article', 'glass-panel glass-panel--clickable');
       panel.tabIndex = 0;
       panel.setAttribute('role', 'button');
       panel.setAttribute('aria-label', `${first.item_name || first.item_name_ml || 'Competition'} result details and poster`);
-      const openPopup = () => openResultPopup(first, sortedResults, matchedPosters);
+      const openPopup = () => openResultPopup(first, podiumResults, gradeWinnerResults, matchedPosters);
       panel.addEventListener('click', openPopup);
       panel.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -683,22 +873,33 @@
       panel.append(head, el('h2', '', heading));
 
       const rows = el('div', 'glass-rows');
-      for (const res of sortedResults) {
+      for (const res of podiumResults) {
         const rankNum = Number(res.rank);
         const rowNode = el('div', 'glass-row');
         const rankBadge = el('span', 'glass-rank', Number.isFinite(rankNum) ? rankNum : '–');
         if (Number.isFinite(rankNum)) rankBadge.dataset.rank = String(rankNum);
         const info = el('div');
         info.append(
-          el('strong', '', res.participant_name || res.organisation_name || 'Published entry'),
+          createParticipantNameNode(res, true),
           el('small', '', res.organisation_name || ''),
         );
-        const placeLabel = rankNum === 1 ? '1st Place' : rankNum === 2 ? '2nd Place' : rankNum === 3 ? '3rd Place' : '';
-        const placePill = el('span', 'glass-points', placeLabel);
-        rowNode.append(rankBadge, info, placePill);
+        rowNode.append(
+          rankBadge,
+          info,
+          buildResultBadges(res, { showGrades, showPoints, isPodium: true }),
+        );
         rows.append(rowNode);
       }
       panel.append(rows);
+
+      if (gradeWinnerResults.length > 0) {
+        const gradeHint = el('div', 'result-card__grades-hint');
+        gradeHint.append(
+          el('span', 'result-card__grades-pill', `+${gradeWinnerResults.length} Grade Winner${gradeWinnerResults.length === 1 ? '' : 's'}`),
+          el('small', '', 'Tap to scroll all grades →'),
+        );
+        panel.append(gradeHint);
+      }
 
       const previewBar = el('div', `result-card__poster-bar${matchedPosters.length ? ' is-ready' : ' is-empty'}`);
       if (matchedPosters.length > 0) {
@@ -783,40 +984,363 @@
     if (!count) setMessage(term ? 'No matching programs found.' : 'No programs scheduled yet.');
   }
 
+  function buildIndividualGradeSummary(row) {
+    const items = [
+      ['A+', Number(row.grade_a_plus_count || 0), 'grade-pill--aplus'],
+      ['A', Number(row.grade_a_count || 0), 'grade-pill--a'],
+      ['B', Number(row.grade_b_count || 0), 'grade-pill--b'],
+      ['C', Number(row.grade_c_count || 0), 'grade-pill--c'],
+    ].filter(([, count]) => count > 0);
+    if (!items.length) return null;
+    const wrap = el('div', 'ind-grade-pills');
+    for (const [label, count, cls] of items) {
+      wrap.append(el('span', `grade-pill ${cls}`, `${count}×${label}`));
+    }
+    return wrap;
+  }
+
+  function buildMedalSummaryText(row) {
+    const parts = [];
+    if (Number(row.first_places || 0) > 0) parts.push(`${row.first_places}×1st`);
+    if (Number(row.second_places || 0) > 0) parts.push(`${row.second_places}×2nd`);
+    if (Number(row.third_places || 0) > 0) parts.push(`${row.third_places}×3rd`);
+    return parts.join(' · ');
+  }
+
+  function createToppersElement(groups, { onFilterCategory } = {}) {
+    const wrapper = el('div', 'toppers-wrap');
+    const sectionHead = el('div', 'section-subhead');
+    const titleWrap = el('div');
+    titleWrap.append(
+      el('h2', 'section-subhead__title', 'Category Toppers (1st, 2nd & 3rd)'),
+      el('p', 'section-subhead__sub', 'Highest-scoring individual champions in each category. Tap any student to view their full profile.'),
+    );
+    sectionHead.append(titleWrap);
+    wrapper.append(sectionHead);
+
+    if (!Array.isArray(groups) || !groups.length) {
+      wrapper.append(el('div', 'empty', 'No category toppers published yet.'));
+      return wrapper;
+    }
+
+    const grid = el('div', 'toppers-grid');
+    for (const group of groups) {
+      const card = el('article', 'glass-panel topper-card');
+      const head = el('div', 'glass-panel__head topper-card__head');
+      const titleCluster = el('div', 'topper-card__title-cluster');
+      titleCluster.append(
+        el('span', 'glass-tag glass-tag--accent', group.category_code || 'GEN'),
+        el('h3', 'topper-card__title', formatCategoryLabel(group.category_code) || group.category_label || group.category_code),
+      );
+      head.append(titleCluster);
+      if (typeof onFilterCategory === 'function' && group.category_code) {
+        const filterBtn = el('button', 'topper-card__filter-btn', `View all ${group.category_code} →`);
+        filterBtn.type = 'button';
+        filterBtn.addEventListener('click', () => onFilterCategory(group.category_code));
+        head.append(filterBtn);
+      }
+      card.append(head);
+
+      const list = el('div', 'topper-list');
+      for (const topper of group.toppers || []) {
+        const catRank = Number(topper.category_rank || topper.rank || 0);
+        const profileUrl = buildCandidateProfileUrl(topper.profile_slug);
+        const rowNode = profileUrl
+          ? el('a', 'topper-row topper-row--link')
+          : el('div', 'topper-row');
+        if (profileUrl) {
+          rowNode.href = profileUrl;
+          rowNode.setAttribute('aria-label', `Open ${topper.participant_name}'s candidate profile`);
+        }
+        if (catRank >= 1 && catRank <= 3) rowNode.dataset.rank = String(catRank);
+
+        const rankBadge = el('span', 'glass-rank topper-row__rank', catRank > 0 ? catRank : '–');
+        if (catRank >= 1 && catRank <= 3) rankBadge.dataset.rank = String(catRank);
+
+        const info = el('div', 'topper-row__info');
+        const nameLine = el('div', 'topper-row__name-line');
+        nameLine.append(el('strong', 'topper-row__name', topper.participant_name || 'Student'));
+        if (topper.chest_number) {
+          nameLine.append(el('span', 'chest-pill', `#${topper.chest_number}`));
+        }
+        info.append(nameLine);
+
+        const subBits = [topper.organisation_name || 'Unit', buildMedalSummaryText(topper)].filter(Boolean);
+        info.append(el('small', 'topper-row__meta', subBits.join(' · ')));
+
+        const gradeSummary = buildIndividualGradeSummary(topper);
+        if (gradeSummary) info.append(gradeSummary);
+
+        const right = el('div', 'topper-row__right');
+        right.append(el('span', 'topper-row__pts', `${Number(topper.total_points || 0)} pts`));
+        if (profileUrl) right.append(el('span', 'topper-row__arrow', 'Profile →'));
+
+        rowNode.append(rankBadge, info, right);
+        list.append(rowNode);
+      }
+      card.append(list);
+      grid.append(card);
+    }
+
+    wrapper.append(grid);
+    return wrapper;
+  }
+
+  function createIndividualRankingsElement(rankings, { term, categoryFilter, limit, onShowMore } = {}) {
+    const wrapper = el('div', 'individual-wrap');
+    const filtered = (rankings || [])
+      .filter((r) => {
+        if (categoryFilter && categoryFilter !== 'all') {
+          if (String(r.category_code || '').toUpperCase() !== String(categoryFilter).toUpperCase()) return false;
+        }
+        if (term) {
+          const hay = [r.participant_name, r.chest_number, r.organisation_name, r.category_code, formatCategoryLabel(r.category_code)];
+          if (!hay.some((v) => String(v || '').toLocaleLowerCase().includes(term))) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Number(a.rank || 99999) - Number(b.rank || 99999));
+
+    const header = el('div', 'section-subhead');
+    const titleWrap = el('div');
+    titleWrap.append(
+      el('h2', 'section-subhead__title', 'Individual Rankings'),
+      el('p', 'section-subhead__sub', 'Overall individual standings from solo & individual events. Tap any student to open their profile.'),
+    );
+    const countPill = el('span', 'meta-pill', `${filtered.length} ${filtered.length === 1 ? 'Student' : 'Students'}`);
+    header.append(titleWrap, countPill);
+    wrapper.append(header);
+
+    if (!filtered.length) {
+      wrapper.append(el('div', 'empty', term || (categoryFilter && categoryFilter !== 'all')
+        ? 'No matching students found.'
+        : 'No individual rankings published yet.'));
+      return wrapper;
+    }
+
+    const list = el('div', 'individual-list');
+    const visibleRows = filtered.slice(0, limit || 25);
+    let lastPoints = null;
+    let lastFilteredRank = 0;
+
+    visibleRows.forEach((row, idx) => {
+      const displayRank = categoryFilter && categoryFilter !== 'all'
+        ? (lastPoints !== null && row.total_points === lastPoints ? lastFilteredRank : idx + 1)
+        : Number(row.rank || idx + 1);
+      lastPoints = row.total_points;
+      lastFilteredRank = displayRank;
+
+      const profileUrl = buildCandidateProfileUrl(row.profile_slug);
+      const card = profileUrl
+        ? el('a', 'individual-row individual-row--link')
+        : el('div', 'individual-row');
+      if (profileUrl) {
+        card.href = profileUrl;
+        card.setAttribute('aria-label', `Open ${row.participant_name}'s candidate profile`);
+      }
+      card.style.setProperty('--team-c', resolveTeamColor({ organisation_name: row.organisation_name }, idx));
+
+      const rankBadge = el('span', 'glass-rank individual-row__rank', `#${displayRank}`);
+      if (displayRank >= 1 && displayRank <= 3) rankBadge.dataset.rank = String(displayRank);
+
+      const info = el('div', 'individual-row__info');
+      const topLine = el('div', 'individual-row__top-line');
+      topLine.append(el('strong', 'individual-row__name', row.participant_name || 'Student'));
+      if (row.chest_number) topLine.append(el('span', 'chest-pill', `#${row.chest_number}`));
+      if (row.category_code) topLine.append(el('span', 'glass-tag', row.category_code));
+      info.append(topLine);
+
+      const metaParts = [row.organisation_name || 'Unit', buildMedalSummaryText(row)].filter(Boolean);
+      info.append(el('small', 'individual-row__meta', metaParts.join(' · ')));
+
+      const gradeSummary = buildIndividualGradeSummary(row);
+      if (gradeSummary) info.append(gradeSummary);
+
+      const right = el('div', 'individual-row__right');
+      right.append(el('strong', 'individual-row__pts', `${Number(row.total_points || 0)} pts`));
+      if (profileUrl) right.append(el('span', 'individual-row__cta', 'Profile →'));
+
+      card.append(rankBadge, info, right);
+      list.append(card);
+    });
+
+    wrapper.append(list);
+
+    if (filtered.length > visibleRows.length && typeof onShowMore === 'function') {
+      const footer = el('div', 'individual-more');
+      const moreBtn = el('button', 'glass-btn glass-btn--primary', `Show more (${visibleRows.length} of ${filtered.length})`);
+      moreBtn.type = 'button';
+      moreBtn.addEventListener('click', onShowMore);
+      footer.append(moreBtn);
+      wrapper.append(footer);
+    }
+
+    return wrapper;
+  }
+
+  function renderIndividualCategoryChips(rankings) {
+    if (!filtersHost) return;
+    const catSet = new Set();
+    for (const r of rankings || []) {
+      if (r.category_code) catSet.add(String(r.category_code).toUpperCase());
+    }
+    const cats = Array.from(catSet);
+    if (cats.length <= 1) {
+      filtersHost.hidden = true;
+      filtersHost.replaceChildren();
+      return;
+    }
+    filtersHost.hidden = false;
+    const chipList = [['all', 'All Categories'], ...cats.map((c) => [c, formatCategoryLabel(c) || c])];
+    renderFilterChips(chipList);
+  }
+
+  function renderIndividualPage(term) {
+    const showToppers = snapshot.settings?.show_category_top_scorers === true;
+    const showIndividual = snapshot.settings?.show_individual_rankings === true;
+
+    if (toppersSection) {
+      if (showToppers) {
+        toppersSection.hidden = false;
+        toppersSection.replaceChildren(
+          createToppersElement(snapshot.category_top_scorers || [], {
+            onFilterCategory: showIndividual
+              ? (categoryCode) => {
+                  activeFilter = String(categoryCode).toUpperCase();
+                  individualLimit = 25;
+                  render();
+                  individualTools?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+              : null,
+          }),
+        );
+      } else {
+        toppersSection.hidden = true;
+        toppersSection.replaceChildren();
+      }
+    }
+
+    if (showIndividual) {
+      if (individualTools) individualTools.hidden = false;
+      const rankings = snapshot.individual_rankings || [];
+      renderIndividualCategoryChips(rankings);
+      content.replaceChildren(
+        createIndividualRankingsElement(rankings, {
+          term,
+          categoryFilter: activeFilter,
+          limit: individualLimit,
+          onShowMore: () => {
+            individualLimit += 25;
+            render();
+          },
+        }),
+      );
+    } else {
+      if (individualTools) individualTools.hidden = true;
+      if (filtersHost) {
+        filtersHost.hidden = true;
+        filtersHost.replaceChildren();
+      }
+      content.replaceChildren();
+    }
+  }
+
+  function setStandingsView(nextView) {
+    standingsView = nextView;
+    const url = new URL(location.href);
+    if (nextView === 'units') url.searchParams.delete('view');
+    else url.searchParams.set('view', nextView);
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    render();
+  }
+
   function renderStandings(term) {
+    const showToppers = snapshot.settings?.is_public_visible === true
+      && snapshot.settings?.show_category_top_scorers === true;
     const showIndividual = snapshot.settings?.is_public_visible === true
       && snapshot.settings?.show_individual_rankings === true;
-    const wantsIndividual = new URLSearchParams(location.search).get('view') === 'individual';
 
-    if (showIndividual && wantsIndividual) {
-      const rankings = [...(snapshot.individual_rankings || [])]
-        .filter((r) => !term || [r.participant_name, r.organisation_name, r.category_code]
-          .some((v) => String(v || '').toLocaleLowerCase().includes(term)))
-        .sort((a, b) => Number(a.rank || 0) - Number(b.rank || 0));
+    const availableTabs = [['units', 'Unit Standings']];
+    if (showToppers) availableTabs.push(['toppers', 'Category Toppers']);
+    if (showIndividual) availableTabs.push(['individual', 'Individual Rankings']);
 
-      if (!rankings.length) {
-        content.replaceChildren(el('li', 'home-leaderboard__empty', term ? 'No matching participants.' : 'No individual rankings published yet.'));
-        return;
+    if (!availableTabs.some(([id]) => id === standingsView)) {
+      standingsView = 'units';
+    }
+
+    if (standingsTabsHost) {
+      if (availableTabs.length > 1) {
+        standingsTabsHost.hidden = false;
+        const tabButtons = availableTabs.map(([id, label]) => {
+          const btn = el('button', `standings-tab${standingsView === id ? ' is-active' : ''}`, label);
+          btn.type = 'button';
+          btn.setAttribute('role', 'tab');
+          btn.setAttribute('aria-selected', String(standingsView === id));
+          btn.addEventListener('click', () => {
+            if (id === 'individual') individualLimit = 25;
+            setStandingsView(id);
+          });
+          return btn;
+        });
+        standingsTabsHost.replaceChildren(...tabButtons);
+      } else {
+        standingsTabsHost.hidden = true;
+        standingsTabsHost.replaceChildren();
       }
+    }
 
-      const nodes = rankings.slice(0, standingsLimit).map((row, idx) => {
-        const card = el('li', 'home-leaderboard__card');
-        card.style.setProperty('--team-c', TEAM_PALETTE[idx % TEAM_PALETTE.length]);
-        const left = el('div', 'home-leaderboard__left');
-        const rank = el('span', 'home-leaderboard__rank', `#${Number(row.rank || idx + 1)}`);
-        const label = [
-          row.participant_name || 'Participant',
-          row.organisation_name,
-          row.category_code ? row.category_code.toUpperCase() : '',
-        ].filter(Boolean).join(' · ');
-        const name = el('span', 'home-leaderboard__name', label);
-        left.append(rank, name);
-        const counts = el('strong', 'home-leaderboard__points', `${Number(row.first_places || 0)}×1st · ${Number(row.second_places || 0)}×2nd · ${Number(row.third_places || 0)}×3rd`);
-        card.append(left, counts);
-        return card;
-      });
-      content.replaceChildren(...nodes);
+    if (standingsView === 'toppers' && showToppers && standingsExtraHost) {
+      content.hidden = true;
+      if (standingsToolsHost) standingsToolsHost.hidden = true;
+      if (filtersHost) {
+        filtersHost.hidden = true;
+        filtersHost.replaceChildren();
+      }
+      standingsExtraHost.hidden = false;
+      standingsExtraHost.replaceChildren(
+        createToppersElement(snapshot.category_top_scorers || [], {
+          onFilterCategory: showIndividual
+            ? (categoryCode) => {
+                activeFilter = String(categoryCode).toUpperCase();
+                individualLimit = 25;
+                setStandingsView('individual');
+              }
+            : null,
+        }),
+      );
       return;
+    }
+
+    if (standingsView === 'individual' && showIndividual && standingsExtraHost) {
+      content.hidden = true;
+      if (standingsToolsHost) standingsToolsHost.hidden = false;
+      const rankings = snapshot.individual_rankings || [];
+      renderIndividualCategoryChips(rankings);
+      standingsExtraHost.hidden = false;
+      standingsExtraHost.replaceChildren(
+        createIndividualRankingsElement(rankings, {
+          term,
+          categoryFilter: activeFilter,
+          limit: individualLimit,
+          onShowMore: () => {
+            individualLimit += 25;
+            render();
+          },
+        }),
+      );
+      return;
+    }
+
+    // Default: Unit Standings
+    content.hidden = false;
+    if (standingsToolsHost) standingsToolsHost.hidden = true;
+    if (filtersHost) {
+      filtersHost.hidden = true;
+      filtersHost.replaceChildren();
+    }
+    if (standingsExtraHost) {
+      standingsExtraHost.hidden = true;
+      standingsExtraHost.replaceChildren();
     }
 
     const sorted = [...(snapshot.leaderboard || [])]
@@ -1437,8 +1961,23 @@
       setMessage('Public data is temporarily unavailable. Please try again.', true);
       return;
     }
+    syncIndividualNavVisibility(snapshot);
     if (!isVisible(snapshot)) {
       if (campusCategoryHost) campusCategoryHost.hidden = true;
+      if (toppersSection) {
+        toppersSection.hidden = true;
+        toppersSection.replaceChildren();
+      }
+      if (individualTools) individualTools.hidden = true;
+      if (standingsTabsHost) {
+        standingsTabsHost.hidden = true;
+        standingsTabsHost.replaceChildren();
+      }
+      if (standingsToolsHost) standingsToolsHost.hidden = true;
+      if (standingsExtraHost) {
+        standingsExtraHost.hidden = true;
+        standingsExtraHost.replaceChildren();
+      }
       if (filtersHost) filtersHost.replaceChildren();
       if (mediaPaginationHost) {
         mediaPaginationHost.hidden = true;
@@ -1446,7 +1985,9 @@
       }
       setMessage(page === 'results' && snapshot.features?.sections?.results === true
         ? 'Results are not public yet.'
-        : 'This public section is currently unavailable.');
+        : page === 'individual'
+          ? 'Individual rankings and category toppers are not public yet.'
+          : 'This public section is currently unavailable.');
       return;
     }
     const term = search ? search.value.trim().toLocaleLowerCase() : '';
@@ -1456,6 +1997,7 @@
       renderStandings(term);
       if (campusCategoryHost) renderCampusCategories();
     }
+    else if (page === 'individual') renderIndividualPage(term);
     else if (page === 'gallery') renderGallery(term);
     else if (page === 'news') renderNews(term);
     else if (page === 'media') renderMedia();
@@ -1654,6 +2196,7 @@
       if (page === 'results') hydrateCachedResultPosters();
 
       const storedSnapEntry = readBrowserCache(SNAP_STORAGE_KEY);
+      const hasCurrentSchema = storedSnapEntry?.data?._schema === 3;
       if (!snapshot && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
         snapshot = storedSnapEntry.data;
         if (updated && storedSnapEntry.data.generated_at) {
@@ -1665,6 +2208,7 @@
       if (
         !force
         && !isHardReload
+        && hasCurrentSchema
         && snapshot
         && snapshot.tenant_id === tenant
         && snapshot.revision
@@ -1697,7 +2241,7 @@
       if (version.revision === null) {
         clearBrowserCache(SNAP_STORAGE_KEY);
         clearBrowserCache(RESULT_POSTERS_STORAGE_KEY);
-      } else if (!force && snapshot && snapshot.revision === version.revision) {
+      } else if (!force && hasCurrentSchema && snapshot && snapshot.revision === version.revision) {
         writeBrowserCache(SNAP_STORAGE_KEY, {
           etag: storedSnapEntry?.etag || null,
           checkedAt: Date.now(),
@@ -1711,7 +2255,7 @@
       if (festivalId) snapParams.set('festival_id', festivalId);
 
       const snapHeaders = { Accept: 'application/json' };
-      if (!force && storedSnapEntry?.etag) {
+      if (!force && hasCurrentSchema && storedSnapEntry?.etag) {
         snapHeaders['If-None-Match'] = storedSnapEntry.etag;
       }
 
@@ -1721,7 +2265,7 @@
         headers: snapHeaders,
         signal: AbortSignal.timeout(20000),
       });
-      if (response.status === 304 && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
+      if (response.status === 304 && hasCurrentSchema && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
         if (id !== requestId) return;
         snapshot = storedSnapEntry.data;
         writeBrowserCache(SNAP_STORAGE_KEY, {

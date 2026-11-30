@@ -34,6 +34,9 @@
 /standings
   Cache-Control: public, max-age=0, must-revalidate
 
+/individual
+  Cache-Control: public, max-age=0, must-revalidate
+
 /schedules
   Cache-Control: public, max-age=0, must-revalidate
 
@@ -50,6 +53,12 @@
   Cache-Control: public, max-age=0, must-revalidate
 
 /festival-subpage-shell.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/festival-pages.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/festival-pages.css
   Cache-Control: public, max-age=0, must-revalidate
 
 /festival-curtain.js

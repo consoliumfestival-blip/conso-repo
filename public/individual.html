@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Individual Rankings · Consoulium 2k26</title>
+    <meta name="theme-color" content="#050816" />
+    <link rel="icon" href="/brand/favicon.ico" />
+    <script src="/festival-curtain.js?v=20261128j"></script>
+    <link rel="stylesheet" href="/festival-pages.css?v=20261130a" />
+    <link rel="stylesheet" href="/home-leaderboard.css?v=20261127e" />
+  </head>
+  <body data-page="individual">
+    <div class="sub-page">
+      <main class="sub-main">
+        <div class="sub-hero">
+          <div>
+            <span class="sub-eyebrow">Individual Champions &amp; Rankings</span>
+            <h1>Individual</h1>
+            <p class="sub-lede">Category toppers (1st, 2nd &amp; 3rd) and overall individual standings across Consoulium 2k26. Tap any student to open their full profile.</p>
+          </div>
+          <div class="sub-hero__actions">
+            <span class="meta-pill" id="updated"></span>
+            <button class="glass-btn" id="refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <section id="toppers-section" class="toppers-section" aria-label="Category toppers" hidden></section>
+        <div id="individual-tools" class="glass-tools" hidden>
+          <input id="search" type="search" placeholder="Search students, chest numbers, units, or categories" aria-label="Search individual rankings" />
+        </div>
+        <div class="filter-chips" id="filters" aria-label="Filter by category" hidden></div>
+        <div id="content" class="individual-content" aria-live="polite">
+          <div class="empty">Loading individual standings…</div>
+        </div>
+      </main>
+    </div>
+    <script src="/festival-subpage-shell.js?v=20261130a" defer></script>
+    <script src="/festival-cursor.js?v=20261127d" defer></script>
+    <script src="/festival-pages.js?v=20261130a" defer></script>
+  </body>
+</html>

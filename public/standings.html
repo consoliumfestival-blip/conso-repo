@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#050816" />
     <link rel="icon" href="/brand/favicon.ico" />
     <script src="/festival-curtain.js?v=20261128j"></script>
-    <link rel="stylesheet" href="/festival-pages.css?v=20261128f" />
+    <link rel="stylesheet" href="/festival-pages.css?v=20261130a" />
     <link rel="stylesheet" href="/home-leaderboard.css?v=20261127e" />
     <link rel="stylesheet" href="/campus-standings.css?v=20261128c" />
   </head>
@@ -25,17 +25,23 @@
             <button class="glass-btn" id="refresh" type="button">Refresh</button>
           </div>
         </div>
+        <div id="standings-tabs" class="standings-tabs" role="tablist" aria-label="Standings views" hidden></div>
+        <div id="standings-tools" class="glass-tools" hidden>
+          <input id="search" type="search" placeholder="Search students, chest numbers, units, or categories" aria-label="Search standings" />
+        </div>
+        <div class="filter-chips" id="filters" aria-label="Filter by category" hidden></div>
         <ol id="content" class="home-leaderboard__list" aria-label="Team points" aria-live="polite">
           <li class="home-leaderboard__empty">Loading unit standings&hellip;</li>
         </ol>
+        <div id="standings-extra" class="standings-extra" aria-live="polite" hidden></div>
         <section id="campus-category" class="campus-category" aria-labelledby="campus-category-title" hidden>
           <h2 id="campus-category-title">Category standings</h2>
           <div id="campus-category-content" class="campus-category__grid" aria-live="polite" tabindex="0" aria-label="Category standings; scroll horizontally on small screens"></div>
         </section>
       </main>
     </div>
-    <script src="/festival-subpage-shell.js?v=20261128j" defer></script>
+    <script src="/festival-subpage-shell.js?v=20261130a" defer></script>
     <script src="/festival-cursor.js?v=20261127d" defer></script>
-    <script src="/festival-pages.js?v=20261129c" defer></script>
+    <script src="/festival-pages.js?v=20261130a" defer></script>
   </body>
 </html>

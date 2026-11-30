@@ -375,8 +375,15 @@ export function DefaultPublicLeaderboardExperience({ page = 'landing' }: { page?
   const showPublicBoard = publicFeatures.modules.public_leaderboard && showPublicResults;
   const showPublicSchedule = publicFeatures.sections.public_page.schedule;
   const settingsQuery = useGetPublicLeaderboardSettings(tenantId);
-  const showCompetitionPointsGrades = settingsQuery.data?.show_competition_points_grades !== false;
-  const showIndividuals = publicFeatures.modules.public_leaderboard && settingsQuery.data?.show_individual_rankings === true && showCompetitionPointsGrades;
+  const showCompetitionPointsGrades =
+    settingsQuery.data?.show_competition_points === true ||
+    settingsQuery.data?.show_competition_grades === true ||
+    (settingsQuery.data?.show_competition_points === undefined &&
+      settingsQuery.data?.show_competition_grades === undefined &&
+      settingsQuery.data?.show_competition_points_grades !== false);
+  const showIndividuals =
+    publicFeatures.modules.public_leaderboard &&
+    settingsQuery.data?.show_individual_rankings === true;
   const festivalId = settingsQuery.data?.festival_id;
   const publicFestivalName = settingsQuery.data?.public_festival_name?.trim() || 'Festival';
 

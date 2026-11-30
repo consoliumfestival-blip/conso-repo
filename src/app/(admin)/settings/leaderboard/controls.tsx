@@ -39,6 +39,7 @@ import {
 import { useResultVisibility } from '../../../../core/hooks/useResultVisibility';
 import { useAuthStore } from '../../../../core/store/authStore';
 import {
+  applyFinaleRevealPreset,
   buildLeaderboardSettingsPayload,
   buildSavedSettingsFingerprint,
   computeDraftPreviewAnalytics,
@@ -514,27 +515,7 @@ export default function LeaderboardControlsPage() {
                 />
               </View>
 
-              {/* 2. Individual Rankings */}
-              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.controlLabel}>Individual Rankings</Text>
-                  <Text style={styles.controlHint}>
-                    Show individual rankings on the public leaderboard
-                  </Text>
-                </View>
-                <Switch
-                  value={draft.showIndividualRankings}
-                  onValueChange={(value) => patchDraft({ showIndividualRankings: value })}
-                  disabled={updateSettingsMutation.isPending}
-                  trackColor={{
-                    false: coreColor('#CBD5E1', 'primarySoft'),
-                    true: coreColor('#BAE6FD', 'primarySoft'),
-                  }}
-                  thumbColor={draft.showIndividualRankings ? colors.cyan : ui.colors.surface}
-                />
-              </View>
-
-              {/* 3. Tenant Public Leaderboard Link */}
+              {/* 2. Tenant Public Leaderboard Link */}
               <View
                 style={[
                   styles.controlRow,
@@ -894,24 +875,210 @@ export default function LeaderboardControlsPage() {
                 />
               </View>
 
-              {/* 12. Competition Points and Grades */}
-              <View style={[styles.controlRow, isDesktopControlsGrid && styles.controlRowHalf]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.controlLabel}>Competition Points and Grades</Text>
-                  <Text style={styles.controlHint}>
-                    Show event points and grades across public pages and Team Leader portal
-                  </Text>
+              {/* 12. Public Finale & Full Disclosure Controls (6 Independent Switches) */}
+              <View
+                style={[
+                  styles.controlRow,
+                  styles.controlRowFull,
+                  styles.finaleDisclosureCard,
+                ]}
+              >
+                <View style={styles.finaleDisclosureHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.controlLabel}>
+                      Public Finale &amp; Full Disclosure Controls
+                    </Text>
+                    <Text style={styles.controlHint}>
+                      Each public feature has its own independent switch. Toggle only what you want
+                      to reveal, then click Save Settings below to push live.
+                    </Text>
+                  </View>
+                  <View style={styles.finalePresetRow}>
+                    <TouchableOpacity
+                      disabled={!canEditSettings || updateSettingsMutation.isPending}
+                      onPress={() =>
+                        setDraft((current) => applyFinaleRevealPreset(current, true))
+                      }
+                      style={[
+                        styles.finalePresetBtn,
+                        styles.finalePresetBtnPrimary,
+                        (!canEditSettings || updateSettingsMutation.isPending) && { opacity: 0.5 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Enable all finale disclosure controls in draft"
+                    >
+                      <Text style={styles.finalePresetBtnPrimaryText}>Enable All (Draft)</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      disabled={!canEditSettings || updateSettingsMutation.isPending}
+                      onPress={() =>
+                        setDraft((current) => applyFinaleRevealPreset(current, false))
+                      }
+                      style={[
+                        styles.finalePresetBtn,
+                        (!canEditSettings || updateSettingsMutation.isPending) && { opacity: 0.5 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Disable all finale disclosure controls in draft"
+                    >
+                      <Text style={styles.finalePresetBtnText}>Disable All</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-                <Switch
-                  value={draft.showCompetitionPointsGrades}
-                  onValueChange={(value) => patchDraft({ showCompetitionPointsGrades: value })}
-                  disabled={updateSettingsMutation.isPending}
-                  trackColor={{
-                    false: coreColor('#CBD5E1', 'primarySoft'),
-                    true: coreColor('#99F6E4', 'primarySoft'),
-                  }}
-                  thumbColor={draft.showCompetitionPointsGrades ? colors.teal : ui.colors.surface}
-                />
+
+                <View style={styles.finaleSwitchesList}>
+                  {/* Switch 1: Competition Grades (1st/2nd/3rd) */}
+                  <View style={styles.finaleSwitchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.controlLabel}>
+                        1. Competition Grades (1st / 2nd / 3rd)
+                      </Text>
+                      <Text style={styles.controlHint}>
+                        Show A+, A, B, C grade badges on 1st, 2nd &amp; 3rd place Public Results
+                      </Text>
+                    </View>
+                    <Switch
+                      value={draft.showCompetitionGrades}
+                      onValueChange={(value) =>
+                        patchDraft({
+                          showCompetitionGrades: value,
+                          showCompetitionPointsGrades: value || draft.showCompetitionPoints,
+                        })
+                      }
+                      disabled={updateSettingsMutation.isPending}
+                      trackColor={{
+                        false: coreColor('#CBD5E1', 'primarySoft'),
+                        true: coreColor('#99F6E4', 'primarySoft'),
+                      }}
+                      thumbColor={draft.showCompetitionGrades ? colors.teal : ui.colors.surface}
+                      accessibilityLabel="Toggle public competition grades for 1st, 2nd and 3rd"
+                    />
+                  </View>
+
+                  {/* Switch 2: Competition Points (1st/2nd/3rd) */}
+                  <View style={styles.finaleSwitchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.controlLabel}>
+                        2. Competition Points (1st / 2nd / 3rd)
+                      </Text>
+                      <Text style={styles.controlHint}>
+                        Show points awarded (+pts) on 1st, 2nd &amp; 3rd place Public Results
+                      </Text>
+                    </View>
+                    <Switch
+                      value={draft.showCompetitionPoints}
+                      onValueChange={(value) =>
+                        patchDraft({
+                          showCompetitionPoints: value,
+                          showCompetitionPointsGrades: value || draft.showCompetitionGrades,
+                        })
+                      }
+                      disabled={updateSettingsMutation.isPending}
+                      trackColor={{
+                        false: coreColor('#CBD5E1', 'primarySoft'),
+                        true: coreColor('#99F6E4', 'primarySoft'),
+                      }}
+                      thumbColor={draft.showCompetitionPoints ? colors.teal : ui.colors.surface}
+                      accessibilityLabel="Toggle public competition points for 1st, 2nd and 3rd"
+                    />
+                  </View>
+
+                  {/* Switch 3: All Grade Winners in Result Popup */}
+                  <View style={styles.finaleSwitchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.controlLabel}>
+                        3. All Grade Winners in Result Popup (Scrollable)
+                      </Text>
+                      <Text style={styles.controlHint}>
+                        Show every non-podium participant who earned a grade inside a scrollable
+                        list when opening a competition result popup
+                      </Text>
+                    </View>
+                    <Switch
+                      value={draft.showAllGradeWinners}
+                      onValueChange={(value) => patchDraft({ showAllGradeWinners: value })}
+                      disabled={updateSettingsMutation.isPending}
+                      trackColor={{
+                        false: coreColor('#CBD5E1', 'primarySoft'),
+                        true: coreColor('#99F6E4', 'primarySoft'),
+                      }}
+                      thumbColor={draft.showAllGradeWinners ? colors.teal : ui.colors.surface}
+                      accessibilityLabel="Toggle scrollable all grade winners list in result popup"
+                    />
+                  </View>
+
+                  {/* Switch 4: Candidate Profile Points & All Grades */}
+                  <View style={styles.finaleSwitchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.controlLabel}>
+                        4. Candidate Profile Points &amp; Full Grades
+                      </Text>
+                      <Text style={styles.controlHint}>
+                        Show Total Individual Points, earned grade summary, and per-item points &amp;
+                        grades on every student&apos;s public profile
+                      </Text>
+                    </View>
+                    <Switch
+                      value={draft.showCandidatePointsGrades}
+                      onValueChange={(value) => patchDraft({ showCandidatePointsGrades: value })}
+                      disabled={updateSettingsMutation.isPending}
+                      trackColor={{
+                        false: coreColor('#CBD5E1', 'primarySoft'),
+                        true: coreColor('#99F6E4', 'primarySoft'),
+                      }}
+                      thumbColor={draft.showCandidatePointsGrades ? colors.teal : ui.colors.surface}
+                      accessibilityLabel="Toggle candidate profile points and full grades"
+                    />
+                  </View>
+
+                  {/* Switch 5: Public Individual Rankings */}
+                  <View style={styles.finaleSwitchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.controlLabel}>
+                        5. Public Individual Rankings Page &amp; Tab
+                      </Text>
+                      <Text style={styles.controlHint}>
+                        Show the full Individual Rankings leaderboard on /individual &amp; /standings
+                        with click-to-open Candidate Profile on every student
+                      </Text>
+                    </View>
+                    <Switch
+                      value={draft.showIndividualRankings}
+                      onValueChange={(value) => patchDraft({ showIndividualRankings: value })}
+                      disabled={updateSettingsMutation.isPending}
+                      trackColor={{
+                        false: coreColor('#CBD5E1', 'primarySoft'),
+                        true: coreColor('#BAE6FD', 'primarySoft'),
+                      }}
+                      thumbColor={draft.showIndividualRankings ? colors.cyan : ui.colors.surface}
+                      accessibilityLabel="Toggle public individual rankings page and tab"
+                    />
+                  </View>
+
+                  {/* Switch 6: Category Toppers (1st, 2nd, 3rd) */}
+                  <View style={[styles.finaleSwitchRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.controlLabel}>
+                        6. Category Toppers (1st, 2nd &amp; 3rd per Category)
+                      </Text>
+                      <Text style={styles.controlHint}>
+                        Showcase top 1st, 2nd &amp; 3rd highest-scoring individuals in every category
+                        on /individual &amp; /standings (clickable to Candidate Profile)
+                      </Text>
+                    </View>
+                    <Switch
+                      value={draft.showCategoryTopScorers}
+                      onValueChange={(value) => patchDraft({ showCategoryTopScorers: value })}
+                      disabled={updateSettingsMutation.isPending}
+                      trackColor={{
+                        false: coreColor('#CBD5E1', 'primarySoft'),
+                        true: coreColor('#BAE6FD', 'primarySoft'),
+                      }}
+                      thumbColor={draft.showCategoryTopScorers ? colors.cyan : ui.colors.surface}
+                      accessibilityLabel="Toggle category toppers 1st, 2nd and 3rd showcase"
+                    />
+                  </View>
+                </View>
               </View>
 
               {/* 13. Poster Generation */}
@@ -2770,5 +2937,65 @@ const styles = StyleSheet.create({
     fontFamily: 'Outfit_500Medium',
     fontSize: 12,
     lineHeight: 18,
+  },
+  finaleDisclosureCard: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 14,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: ui.colors.background,
+    borderWidth: 1,
+    borderColor: ui.colors.border,
+  },
+  finaleDisclosureHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: ui.colors.border,
+  },
+  finalePresetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  finalePresetBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: ui.colors.surface,
+    borderWidth: 1,
+    borderColor: ui.colors.border,
+  },
+  finalePresetBtnPrimary: {
+    backgroundColor: ui.colors.primary,
+    borderColor: ui.colors.primary,
+  },
+  finalePresetBtnPrimaryText: {
+    color: ui.colors.surface,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+  },
+  finalePresetBtnText: {
+    color: colors.text,
+    fontFamily: 'Outfit_600SemiBold',
+    fontSize: 12,
+  },
+  finaleSwitchesList: {
+    gap: 0,
+  },
+  finaleSwitchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: ui.colors.border,
   },
 });

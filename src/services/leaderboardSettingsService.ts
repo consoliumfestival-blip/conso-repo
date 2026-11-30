@@ -17,9 +17,13 @@ export type LeaderboardSettings = {
   poster_top_count: number;
   show_individual_rankings: boolean;
   show_competition_points_grades: boolean;
-  theme_config: Record<string, any>;
-  team_point_status?: string | null;
+  show_competition_grades?: boolean;
+  show_competition_points?: boolean;
+  show_all_grade_winners?: boolean;
+  show_category_top_scorers?: boolean;
+  show_candidate_points_grades?: boolean;
   theme_config?: Record<string, any>;
+  team_point_status?: string | null;
   public_festival_name?: string | null;
   ranking_mode?: string;
   item_limit?: number | null;
@@ -32,6 +36,11 @@ export type PublicLeaderboardSettings = {
   is_public_visible: boolean;
   show_individual_rankings: boolean;
   show_competition_points_grades: boolean;
+  show_competition_grades?: boolean;
+  show_competition_points?: boolean;
+  show_all_grade_winners?: boolean;
+  show_category_top_scorers?: boolean;
+  show_candidate_points_grades?: boolean;
   team_point_status?: string | null;
   public_festival_name?: string | null;
   ranking_mode?: string;

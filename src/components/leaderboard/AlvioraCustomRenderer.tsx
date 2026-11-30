@@ -181,7 +181,7 @@ const toIndividualRows = (results: PublicPublishedResultRow[]): RankingViewRow[]
   }>();
 
   results.forEach((result) => {
-    if (!result.participant_id) return;
+    if (result.is_group || !result.participant_id) return;
     const pointsAwarded = result.points_awarded ?? 0;
     const existing = grouped.get(result.participant_id);
     if (existing) {

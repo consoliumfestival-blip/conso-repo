@@ -262,7 +262,7 @@ export default function IndividualRankingsPublicPage() {
   const settingsQ = useGetPublicLeaderboardSettings(tenantId);
   const festivalId = settingsQ.data?.festival_id;
   const festivalName = settingsQ.data?.public_festival_name?.trim() || 'Festival';
-  const showCompetitionPointsGrades = settingsQ.data?.show_competition_points_grades !== false;
+  const showIndividualRankings = settingsQ.data?.show_individual_rankings === true;
 
   const resultsQ = usePublicPublishedResults(tenantId, festivalId,
     !publicFeaturesLoading && individualResultsEnabled && !!tenantId && !!festivalId, true);
@@ -309,12 +309,12 @@ export default function IndividualRankingsPublicPage() {
     return <PublicUnavailableScreen title="Individual rankings unavailable." message="The festival administrator has disabled this public section." />;
   }
 
-  if (!isLoading && !showCompetitionPointsGrades) {
+  if (!isLoading && !showIndividualRankings) {
     return (
       <View style={styles.root}>
         <View style={{ padding: 24, alignItems: 'center' }}>
           <Text style={{ color: P.text, fontSize: 16, fontWeight: '700' }}>Individual rankings are temporarily hidden</Text>
-          <Text style={{ color: P.muted, marginTop: 8, textAlign: 'center' }}>They will appear when competition points and grades are made visible.</Text>
+          <Text style={{ color: P.muted, marginTop: 8, textAlign: 'center' }}>They will appear once enabled in Leaderboard Controls.</Text>
         </View>
       </View>
     );

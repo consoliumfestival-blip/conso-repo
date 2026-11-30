@@ -17,9 +17,11 @@ import {
   Award,
   BookOpen,
   Building2,
+  Hash,
   LogOut,
   Medal,
   ShieldCheck,
+  Sparkles,
   Trophy,
   UserRound,
 } from 'lucide-react-native';
@@ -213,6 +215,30 @@ export default function PublicCandidateProfileScreen() {
     ];
   }, [candidate]);
 
+  const scoreDisclosure = useMemo(() => {
+    const enabled = candidate?.show_candidate_points_grades === true;
+    const results = candidate?.published_results ?? [];
+    if (!enabled) {
+      return { enabled: false, individualPoints: 0, hasGroupResults: false, gradeCounts: [] as { grade: string; count: number }[] };
+    }
+    let individualPoints = 0;
+    let hasGroupResults = false;
+    const counts: Record<string, number> = { 'A+': 0, A: 0, B: 0, C: 0 };
+    for (const result of results) {
+      if (result.is_group) {
+        hasGroupResults = true;
+      } else {
+        individualPoints += Number(result.points_awarded ?? 0);
+      }
+      const g = String(result.grade || '').trim().toUpperCase();
+      if (g && g in counts) counts[g] += 1;
+    }
+    const gradeCounts = (['A+', 'A', 'B', 'C'] as const)
+      .filter((g) => counts[g] > 0)
+      .map((g) => ({ grade: g, count: counts[g] }));
+    return { enabled: true, individualPoints, hasGroupResults, gradeCounts };
+  }, [candidate]);
+
   if (isStandalone && loggedOutInApp) {
     return (
       <CandidateStandaloneLogin
@@ -345,8 +371,14 @@ export default function PublicCandidateProfileScreen() {
           <View style={[styles.heroBody, isDesktop && styles.heroBodyDesktop]}>
             <View style={styles.heroMain}>
               <Text style={[styles.name, isMobile && styles.nameMobile]}>{profile.name}</Text>
-              {profile.category_code || profile.organisation_name ? (
+              {profile.category_code || profile.organisation_name || profile.chest_number ? (
                 <View style={styles.metaRow}>
+                  {profile.chest_number ? (
+                    <View style={styles.metaPill}>
+                      <Hash size={13} color={PUBLIC_GLASS_THEME.blueText} />
+                      <Text style={styles.metaPillText}>{profile.chest_number}</Text>
+                    </View>
+                  ) : null}
                   {profile.category_code ? (
                     <View style={styles.metaPill}>
                       <Award size={14} color={PUBLIC_GLASS_THEME.blueText} />
@@ -375,6 +407,42 @@ export default function PublicCandidateProfileScreen() {
           festivalId={festivalId}
           isStandalone={isStandalone}
         />
+
+        {scoreDisclosure.enabled ? (
+          <View style={[styles.scoreSummaryCard, webGlassSurface(18)]}>
+            <View style={styles.scoreSummaryLeft}>
+              <View style={styles.scoreSummaryIcon}>
+                <Sparkles size={19} color={PUBLIC_GLASS_THEME.blueText} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.scoreSummaryEyebrow}>Individual Points</Text>
+                <View style={styles.scoreSummaryValueRow}>
+                  <Text style={styles.scoreSummaryValue}>{scoreDisclosure.individualPoints}</Text>
+                  <Text style={styles.scoreSummaryUnit}>pts</Text>
+                </View>
+                {scoreDisclosure.hasGroupResults ? (
+                  <Text style={styles.scoreSummaryHint}>
+                    Individual events only · Group event points count toward team totals
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+            {scoreDisclosure.gradeCounts.length > 0 ? (
+              <View style={styles.scoreSummaryGrades}>
+                <Text style={styles.scoreSummaryGradesLabel}>Grades Earned</Text>
+                <View style={styles.scoreSummaryGradesRow}>
+                  {scoreDisclosure.gradeCounts.map((entry) => (
+                    <View key={entry.grade} style={styles.gradeSummaryChip}>
+                      <Text style={styles.gradeSummaryChipText}>
+                        {entry.count}× {entry.grade}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={isDesktop ? styles.statsGrid : styles.statsStackMobile}>
           {isDesktop ? (
@@ -512,6 +580,7 @@ export default function PublicCandidateProfileScreen() {
             ) : (
               published_results.map((result, idx) => {
                 const rankVisual = getPublicRankBadgeStyle(result.rank);
+                const pts = Number(result.points_awarded ?? 0);
                 return (
                   <View
                     key={result.result_id}
@@ -525,12 +594,29 @@ export default function PublicCandidateProfileScreen() {
                         {result.item_name_ml || result.item_name}
                       </Text>
                       <Text style={styles.itemMeta} numberOfLines={1}>
-                        {formatDate(result.published_at)}
+                        {result.is_group
+                          ? `Group · Team Points · ${formatDate(result.published_at)}`
+                          : formatDate(result.published_at)}
                       </Text>
                     </View>
-                    {result.grade ? (
-                      <View style={styles.gradePill}>
-                        <Text style={styles.gradePillText}>Grade {result.grade}</Text>
+                    {scoreDisclosure.enabled && (result.grade || pts > 0 || result.is_group) ? (
+                      <View style={styles.resultBadgesCol}>
+                        {result.grade ? (
+                          <View style={styles.gradePill}>
+                            <Text style={styles.gradePillText}>Grade {result.grade}</Text>
+                          </View>
+                        ) : null}
+                        {result.is_group ? (
+                          <View style={styles.groupTeamPill}>
+                            <Text style={styles.groupTeamPillText}>
+                              {pts > 0 ? `+${pts} team` : 'Group'}
+                            </Text>
+                          </View>
+                        ) : pts > 0 ? (
+                          <View style={styles.pointsPill}>
+                            <Text style={styles.pointsPillText}>+{pts} pts</Text>
+                          </View>
+                        ) : null}
                       </View>
                     ) : null}
                   </View>
@@ -1047,5 +1133,130 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
+  },
+  scoreSummaryCard: {
+    marginBottom: 16,
+    padding: 18,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: PUBLIC_GLASS_THEME.blueBorder,
+    backgroundColor: PUBLIC_GLASS_THEME.glassBgStrong,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  scoreSummaryLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    flex: 1,
+    minWidth: 200,
+  },
+  scoreSummaryIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: PUBLIC_GLASS_THEME.blueSoft,
+    borderWidth: 1,
+    borderColor: PUBLIC_GLASS_THEME.blueBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scoreSummaryEyebrow: {
+    ...nativeFont('Outfit_600SemiBold'),
+    fontSize: 11.5,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: PUBLIC_GLASS_THEME.blueText,
+  },
+  scoreSummaryValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+    marginTop: 2,
+  },
+  scoreSummaryValue: {
+    ...nativeFont('Outfit_700Bold'),
+    fontSize: 28,
+    fontWeight: '800',
+    color: PUBLIC_GLASS_THEME.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  scoreSummaryUnit: {
+    ...nativeFont('Outfit_600SemiBold'),
+    fontSize: 13.5,
+    color: PUBLIC_GLASS_THEME.inkMuted,
+  },
+  scoreSummaryHint: {
+    ...nativeFont('Outfit_400Regular'),
+    fontSize: 11.5,
+    color: PUBLIC_GLASS_THEME.inkMuted,
+    marginTop: 2,
+  },
+  scoreSummaryGrades: {
+    gap: 6,
+  },
+  scoreSummaryGradesLabel: {
+    ...nativeFont('Outfit_600SemiBold'),
+    fontSize: 11,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: PUBLIC_GLASS_THEME.inkMuted,
+  },
+  scoreSummaryGradesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  gradeSummaryChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: PUBLIC_GLASS_THEME.purpleSoft,
+    borderWidth: 1,
+    borderColor: PUBLIC_GLASS_THEME.purpleBorder,
+  },
+  gradeSummaryChipText: {
+    ...nativeFont('Outfit_700Bold'),
+    fontSize: 12,
+    fontWeight: '700',
+    color: PUBLIC_GLASS_THEME.purpleText,
+    fontVariant: ['tabular-nums'],
+  },
+  resultBadgesCol: {
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    gap: 5,
+  },
+  pointsPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: PUBLIC_GLASS_THEME.greenSoft,
+    borderWidth: 1,
+    borderColor: PUBLIC_GLASS_THEME.greenBorder,
+  },
+  pointsPillText: {
+    ...nativeFont('Outfit_700Bold'),
+    color: PUBLIC_GLASS_THEME.greenText,
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  groupTeamPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: PUBLIC_GLASS_THEME.amberSoft,
+    borderWidth: 1,
+    borderColor: PUBLIC_GLASS_THEME.amberBorder,
+  },
+  groupTeamPillText: {
+    ...nativeFont('Outfit_600SemiBold'),
+    color: PUBLIC_GLASS_THEME.amberText,
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

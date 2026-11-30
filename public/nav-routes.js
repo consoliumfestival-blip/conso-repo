@@ -11,6 +11,7 @@
     ['/#register', '/brochure'],
     ['/results', '/results'],
     ['/standings', '/standings'],
+    ['/individual', '/individual'],
     ['/schedule', '/schedules'],
     ['/schedules', '/schedules'],
     ['/gallery', '/media'],
@@ -29,7 +30,7 @@
     ['/festival-media.html', '/media'],
     ['/festival-brochure.html', '/brochure'],
   ]);
-  const cleanPages = new Set(['/explore', '/consoulium', '/campus', '/results', '/standings', '/schedules', '/news', '/media', '/brochure']);
+  const cleanPages = new Set(['/explore', '/consoulium', '/campus', '/results', '/standings', '/individual', '/schedules', '/news', '/media', '/brochure']);
   const hiddenTargets = new Set(['/news', '/brochure', '/speakers', '/partners', '#register', '/#register', '/festival-news.html', '/festival-brochure.html']);
   const DEFAULT_TENANT = '45a0c1a0-bda0-4806-8477-f3fd3d6dfbbe';
   const LEGACY_TENANT_ALIAS = 'f87172d1-ed27-4db4-842c-cc00d3d56de2';

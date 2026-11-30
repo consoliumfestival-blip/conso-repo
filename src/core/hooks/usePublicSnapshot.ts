@@ -3,6 +3,10 @@ import { Platform } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import type { LeaderboardRow, PublicPublishedResultRow } from '../../services/leaderboardService';
 import type { PublicLeaderboardSettings } from '../../services/leaderboardSettingsService';
+import type {
+  PublicCategoryTopScorersGroup,
+  PublicIndividualRankingRow,
+} from '../utils/publicIndividualRankings';
 import { readFreshPublicSnapshot } from '../utils/publicSnapshotFreshness';
 
 export type PublicSnapshot = {
@@ -20,6 +24,8 @@ export type PublicSnapshot = {
   leaderboard: LeaderboardRow[];
   results: PublicPublishedResultRow[];
   participant_results: PublicPublishedResultRow[];
+  individual_rankings?: PublicIndividualRankingRow[];
+  category_top_scorers?: PublicCategoryTopScorersGroup[];
   schedules: any[];
 };
 

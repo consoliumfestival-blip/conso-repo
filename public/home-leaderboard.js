@@ -193,10 +193,16 @@ async function install(section) {
   block.tabIndex = -1;
   block.setAttribute('aria-label', 'Festival sections');
   const navList = node('div', 'public-section__nav-list');
+  let individualNavBtn = null;
   if (mega) {
-    for (const labelText of ['Results', 'Schedule', 'Standings', 'Media']) {
+    for (const labelText of ['Results', 'Schedule', 'Standings', 'Individual', 'Media']) {
       const btn = node('button', 'mega public-section__banner public-section__nav-btn');
       btn.type = 'button';
+      if (labelText === 'Individual') {
+        btn.hidden = true;
+        btn.dataset.individualNav = '1';
+        individualNavBtn = btn;
+      }
       for (const child of mega.children) {
         if (!child.classList.contains('mega__arrow')) btn.append(child.cloneNode(true));
       }
@@ -302,6 +308,14 @@ async function install(section) {
   }
 
   function render(onlyView, animateFlip = false) {
+    if (individualNavBtn) {
+      const showIndividualNav = snapshot?.features?.public_page === true
+        && snapshot?.features?.public_leaderboard === true
+        && snapshot?.features?.sections?.results === true
+        && snapshot?.settings?.is_public_visible === true
+        && (snapshot?.settings?.show_individual_rankings === true || snapshot?.settings?.show_category_top_scorers === true);
+      individualNavBtn.hidden = !showIndividualNav;
+    }
     for (const view of onlyView ? [onlyView] : views) {
       const { kind, content } = view;
       if (loadError || !snapshot) {

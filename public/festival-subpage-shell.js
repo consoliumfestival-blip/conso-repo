@@ -25,14 +25,33 @@
     return url.pathname + url.search + url.hash;
   }
 
+  const activeTenantId = customTenant || DEFAULT_TENANT;
+  let initialIndividualVisible = page === 'individual';
+  if (!initialIndividualVisible) {
+    try {
+      const cacheKey = `conso_pub_snap_v2:${activeTenantId}:${festivalId || 'active'}`;
+      const raw = localStorage.getItem(cacheKey) ?? sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const parsed = JSON.parse(raw)?.data;
+        if (
+          parsed?.settings?.is_public_visible === true
+          && (parsed?.settings?.show_individual_rankings === true || parsed?.settings?.show_category_top_scorers === true)
+        ) {
+          initialIndividualVisible = true;
+        }
+      }
+    } catch {}
+  }
+
   const NAV_ITEMS = [
     { id: 'home', label: 'Home', to: homePath, c: '#6D28D9' },
     { id: 'results', label: 'Results', to: '/results', c: '#E11D48' },
     { id: 'standings', label: 'Standings', to: '/standings', c: '#10B981' },
+    { id: 'individual', label: 'Individual', to: '/individual', c: '#2563EB', dynamicIndividual: true },
     { id: 'schedule', label: 'Schedule', to: '/schedules', c: '#F59E0B' },
     { id: 'media', label: 'Media', to: '/media', c: '#6D28D9' },
     { id: 'find-me', label: 'Find Me', to: '/candidate-search', c: '#2563EB', menuOnly: true },
-  ].filter((item) => !isCampus || ['home', 'results', 'standings', 'find-me'].includes(item.id));
+  ].filter((item) => !isCampus || ['home', 'results', 'standings', 'individual', 'find-me'].includes(item.id));
 
   const GLYPH_LIST = [
     '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="#6D28D9"/><polygon points="50,14 61,39 86,50 61,61 50,86 39,61 14,50 39,39" fill="#fff"/><circle cx="50" cy="50" r="10" fill="#6D28D9"/></svg>',
@@ -63,7 +82,8 @@
   const linksHtml = NAV_ITEMS.filter((item) => !item.menuOnly).map((item) => {
     const active = item.id === page ? ' aria-current="page"' : '';
     const extraCls = item.extra ? ' sub-nav__link--extra' : '';
-    return `<a class="sub-nav__link${extraCls}" href="${withTenant(item.to)}"${active}>${item.label}</a>`;
+    const dynAttr = item.dynamicIndividual ? ` data-individual-nav="1"${initialIndividualVisible ? '' : ' hidden'}` : '';
+    return `<a class="sub-nav__link${extraCls}" href="${withTenant(item.to)}"${active}${dynAttr}>${item.label}</a>`;
   }).join('');
 
   nav.innerHTML = `
@@ -99,8 +119,9 @@
     const isHere = item.id === page;
     const here = isHere ? '<span class="sub-drawer__here" data-menu-fade>Here</span>' : '';
     const glyphSvg = GLYPH_LIST[idx % GLYPH_LIST.length];
+    const dynAttr = item.dynamicIndividual ? ` data-individual-nav="1"${initialIndividualVisible ? '' : ' hidden'}` : '';
     return `
-      <li class="sub-drawer__item${isHere ? ' is-here' : ''}" style="--c:${item.c}">
+      <li class="sub-drawer__item${isHere ? ' is-here' : ''}" style="--c:${item.c}"${dynAttr}>
         <a class="sub-drawer__link" href="${withTenant(item.to)}" data-nav-label="${item.label}">
           <span class="sub-drawer__no" data-menu-fade>${String(idx + 1).padStart(2, '0')}</span>
           <span class="sub-drawer__label">
@@ -119,13 +140,14 @@
   }).join('');
 
   const quickChipsHtml = [
-    ['Results', '/results'],
-    ['Standings', '/standings'],
-    ['Schedule', '/schedules'],
-    ['Media', '/media'],
-    ['Find Me', '/candidate-search'],
-  ].filter(([label]) => !isCampus || ['Results', 'Standings', 'Find Me'].includes(label))
-    .map(([label, path]) => `<a class="sub-drawer__chip" href="${withTenant(path)}" data-nav-label="${label}">${label}</a>`).join('');
+    ['Results', '/results', false],
+    ['Standings', '/standings', false],
+    ['Individual', '/individual', true],
+    ['Schedule', '/schedules', false],
+    ['Media', '/media', false],
+    ['Find Me', '/candidate-search', false],
+  ].filter(([label]) => !isCampus || ['Results', 'Standings', 'Individual', 'Find Me'].includes(label))
+    .map(([label, path, dyn]) => `<a class="sub-drawer__chip" href="${withTenant(path)}" data-nav-label="${label}"${dyn ? ` data-individual-nav="1"${initialIndividualVisible ? '' : ' hidden'}` : ''}>${label}</a>`).join('');
 
   drawer.innerHTML = `
     ${bandsHtml}
@@ -288,15 +310,17 @@
   const footer = document.createElement('footer');
   footer.className = 'footer footer--compact';
   const footerLinks = [
-    ['Home', homePath, 'home'],
-    ['Results', '/results', 'results'],
-    ['Standings', '/standings', 'standings'],
-    ['Schedule', '/schedules', 'schedule'],
-    ['Media', '/media', 'media'],
-    ['Find Me', '/candidate-search', 'find-me'],
-  ].filter(([, , id]) => !isCampus || ['home', 'results', 'standings', 'find-me'].includes(id)).map(([label, path, id]) => {
+    ['Home', homePath, 'home', false],
+    ['Results', '/results', 'results', false],
+    ['Standings', '/standings', 'standings', false],
+    ['Individual', '/individual', 'individual', true],
+    ['Schedule', '/schedules', 'schedule', false],
+    ['Media', '/media', 'media', false],
+    ['Find Me', '/candidate-search', 'find-me', false],
+  ].filter(([, , id]) => !isCampus || ['home', 'results', 'standings', 'individual', 'find-me'].includes(id)).map(([label, path, id, dyn]) => {
     const active = id === page ? ' aria-current="page"' : '';
-    return `<a href="${withTenant(path)}"${active}>${label}</a>`;
+    const dynAttr = dyn ? ` data-individual-nav="1"${initialIndividualVisible ? '' : ' hidden'}` : '';
+    return `<a href="${withTenant(path)}"${active}${dynAttr}>${label}</a>`;
   }).join('');
 
   footer.innerHTML = `
@@ -325,4 +349,11 @@
 
   const pageWrap = document.querySelector('.sub-page') || document.body;
   pageWrap.append(footer);
+
+  window.__consoSetIndividualNavVisible = (visible) => {
+    const show = Boolean(visible) || page === 'individual';
+    document.querySelectorAll('[data-individual-nav]').forEach((node) => {
+      node.hidden = !show;
+    });
+  };
 })();

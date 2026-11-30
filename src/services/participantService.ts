@@ -18,10 +18,12 @@ export type OrganisationOption = {
 };
 
 export type PublicCandidateProfile = {
+  show_candidate_points_grades?: boolean;
   profile: {
     id: string;
     slug: string;
     name: string;
+    chest_number?: string | null;
     photo_url: string | null;
     category_code: string | null;
     bio: string;
@@ -44,6 +46,9 @@ export type PublicCandidateProfile = {
     item_id: string | null;
     item_name: string;
     item_name_ml: string;
+    is_group?: boolean;
+    entry_kind?: 'participant' | 'general_team';
+    category_codes?: string[];
     rank: number | null;
     grade: string | null;
     points_awarded: number | null;

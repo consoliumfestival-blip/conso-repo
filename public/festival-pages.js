@@ -2196,7 +2196,8 @@
       if (page === 'results') hydrateCachedResultPosters();
 
       const storedSnapEntry = readBrowserCache(SNAP_STORAGE_KEY);
-      const hasCurrentSchema = storedSnapEntry?.data?._schema === 3;
+      const hasCurrentSchema = storedSnapEntry?.data?._schema === 3
+        || Array.isArray(storedSnapEntry?.data?.category_top_scorers);
       if (!snapshot && storedSnapEntry?.data && storedSnapEntry.data.tenant_id === tenant) {
         snapshot = storedSnapEntry.data;
         if (updated && storedSnapEntry.data.generated_at) {

@@ -901,17 +901,33 @@ export class SupabaseDatabaseProvider implements DatabaseProvider {
 
     let { data, error } = await attemptUpsert(payload);
 
-    // Parallel safety: if the target DB has not run the limit_public_results migration yet,
-    // allow saving other settings when the new toggle is off rather than breaking existing controls.
-    if (
-      error &&
-      Object.prototype.hasOwnProperty.call(payload, 'limit_public_results') &&
-      payload.limit_public_results !== true &&
-      (['42703', 'PGRST204'].indexOf((error as any).code) !== -1 ||
-        String((error as any).message || '').indexOf('limit_public_results') !== -1)
-    ) {
-      const { limit_public_results: _ignored, ...legacyPayload } = payload;
-      ({ data, error } = await attemptUpsert(legacyPayload));
+    // Parallel safety: if the target DB has not run the limit_public_results or
+    // finale disclosure migrations yet, allow saving other settings when the new
+    // toggles are off rather than breaking existing controls.
+    const isMissingColumnError = (err: any) =>
+      ['42703', 'PGRST204'].indexOf(err?.code) !== -1 ||
+      /column .* does not exist|Could not find the .* column/i.test(String(err?.message || ''));
+
+    if (error && isMissingColumnError(error)) {
+      const optionalFalseColumns = [
+        'limit_public_results',
+        'show_competition_grades',
+        'show_competition_points',
+        'show_all_grade_winners',
+        'show_category_top_scorers',
+        'show_candidate_points_grades',
+      ];
+      const stripped: Record<string, unknown> = { ...payload };
+      let strippedAny = false;
+      for (const col of optionalFalseColumns) {
+        if (Object.prototype.hasOwnProperty.call(stripped, col) && stripped[col] !== true) {
+          delete stripped[col];
+          strippedAny = true;
+        }
+      }
+      if (strippedAny) {
+        ({ data, error } = await attemptUpsert(stripped));
+      }
     }
 
     return { data: (data as T) ?? null, error: normalizeError(error) };

@@ -260,6 +260,18 @@ test('public static pages and candidate profile wire all 6 independent switches 
   assert.match(candidateTsx, /Individual Points/);
   assert.match(candidateTsx, /Grades Earned/);
   assert.match(candidateTsx, /Group · Team Points/);
+
+  const dbProvider = fs.readFileSync(path.join(root, 'src/providers/database/SupabaseDatabaseProvider.ts'), 'utf8');
+  const publicMenu = fs.readFileSync(path.join(root, 'src/components/publicLanding/PublicFestivalMenu.tsx'), 'utf8');
+  const homeLeaderboard = fs.readFileSync(path.join(root, 'public/home-leaderboard.js'), 'utf8');
+
+  assert.match(dbProvider, /show_competition_grades/);
+  assert.match(dbProvider, /show_candidate_points_grades/);
+  assert.match(publicMenu, /'\/individual': 'Individual'/);
+  assert.match(publicMenu, /isIndividualNavEnabledInCache/);
+  assert.match(homeLeaderboard, /_schema:\s*3/);
+  assert.match(individualHtml, /&middot;/);
+  assert.match(individualHtml, /&hellip;/);
 });
 
 test('SQL migration 20261130090000 executes cleanly in PostgreSQL and enforces all 6 independent gates', { skip: !PGlite }, async () => {

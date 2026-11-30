@@ -125,17 +125,18 @@ async function fetchStandings(force = false) {
   ) {
     throw new Error('Invalid snapshot');
   }
-  cachedSnapshot = data;
-  if (data.revision && data.features?.public_page === true) {
+  const normalizedData = { _schema: 3, ...data };
+  cachedSnapshot = normalizedData;
+  if (normalizedData.revision && normalizedData.features?.public_page === true) {
     writeStoredSnapshot(snapStorageKey, {
       etag: snapRes.headers.get('ETag') || null,
       checkedAt: Date.now(),
-      data,
+      data: normalizedData,
     });
   } else {
     clearStoredSnapshot(snapStorageKey);
   }
-  return data;
+  return normalizedData;
 }
 
 const TEAM_PALETTE = ['#6D28D9', '#E11D48', '#2563EB', '#10B981', '#F59E0B'];

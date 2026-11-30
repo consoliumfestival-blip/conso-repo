@@ -5,27 +5,30 @@ export const DEFAULT_PUBLIC_TENANT_ID = '45a0c1a0-bda0-4806-8477-f3fd3d6dfbbe';
 export const LEGACY_PUBLIC_TENANT_ALIAS = 'f87172d1-ed27-4db4-842c-cc00d3d56de2';
 
 interface NavItem {
-  id: 'home' | 'results' | 'standings' | 'schedule' | 'media' | 'find-me';
+  id: 'home' | 'results' | 'standings' | 'individual' | 'schedule' | 'media' | 'find-me';
   label: string;
   to: string;
   c: string;
+  dynamicIndividual?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Home', to: '/explore', c: '#6D28D9' },
   { id: 'results', label: 'Results', to: '/results', c: '#E11D48' },
   { id: 'standings', label: 'Standings', to: '/standings', c: '#10B981' },
+  { id: 'individual', label: 'Individual', to: '/individual', c: '#2563EB', dynamicIndividual: true },
   { id: 'schedule', label: 'Schedule', to: '/schedules', c: '#F59E0B' },
   { id: 'media', label: 'Media', to: '/media', c: '#6D28D9' },
   { id: 'find-me', label: 'Find Me', to: '/candidate-search', c: '#2563EB' },
 ];
 
-const QUICK_CHIPS: ReadonlyArray<readonly [string, string]> = [
-  ['Results', '/results'],
-  ['Standings', '/standings'],
-  ['Schedule', '/schedules'],
-  ['Media', '/media'],
-  ['Find Me', '/candidate-search'],
+const QUICK_CHIPS: ReadonlyArray<readonly [string, string, boolean?]> = [
+  ['Results', '/results', false],
+  ['Standings', '/standings', false],
+  ['Individual', '/individual', true],
+  ['Schedule', '/schedules', false],
+  ['Media', '/media', false],
+  ['Find Me', '/candidate-search', false],
 ];
 
 const BAND_COLORS = ['#6D28D9', '#E11D48', '#2563EB', '#10B981', '#F59E0B'];
@@ -51,6 +54,8 @@ const PUBLIC_REFERRER_LABELS: Record<string, string> = {
   '/standings': 'Standings',
   '/festival-standings.html': 'Standings',
   '/live': 'Standings',
+  '/individual': 'Individual',
+  '/individual.html': 'Individual',
   '/schedule': 'Schedule',
   '/schedules': 'Schedule',
   '/festival-schedule.html': 'Schedule',
@@ -456,6 +461,31 @@ export function navigateBackFromCandidateProfile(
     router.back();
     return;
   }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      if (document.referrer) {
+        const refUrl = new URL(document.referrer);
+        if (refUrl.origin === window.location.origin) {
+          const cleanPath = refUrl.pathname.replace(/\/+$/, '') || '/';
+          const refLabel = PUBLIC_REFERRER_LABELS[cleanPath];
+          if (refLabel) {
+            const target = refUrl.pathname + refUrl.search + refUrl.hash;
+            const transition = (window as any).__consoTransition;
+            if (transition && typeof transition.go === 'function') {
+              transition.go(target, refLabel);
+            } else {
+              window.location.assign(target);
+            }
+            return;
+          }
+        }
+      }
+    } catch {
+      // Ignore invalid referrer values and fall back cleanly to candidate search.
+    }
+  }
+
   const params: Record<string, string> = {};
   if (
     opts.tenantId
@@ -468,6 +498,27 @@ export function navigateBackFromCandidateProfile(
     params.festival_id = opts.festivalId;
   }
   router.replace({ pathname: '/candidate-search', params });
+}
+
+function isIndividualNavEnabledInCache(tenantId?: string | null, festivalId?: string | null): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const effectiveTenant =
+      tenantId && tenantId !== LEGACY_PUBLIC_TENANT_ALIAS
+        ? tenantId
+        : DEFAULT_PUBLIC_TENANT_ID;
+    const key = `conso_pub_snap_v2:${effectiveTenant}:${festivalId || 'active'}`;
+    const raw = window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw)?.data;
+    return (
+      parsed?.settings?.is_public_visible === true
+      && (parsed?.settings?.show_individual_rankings === true
+        || parsed?.settings?.show_category_top_scorers === true)
+    );
+  } catch {
+    return false;
+  }
 }
 
 interface PublicFestivalMenuProps {
@@ -516,8 +567,12 @@ export function PublicFestivalMenu({
     drawer.setAttribute('aria-hidden', 'true');
     drawer.setAttribute('aria-label', 'Festival navigation menu');
 
+    const showIndividualNav = isIndividualNavEnabledInCache(tenantId, festivalId);
+    const visibleNavItems = NAV_ITEMS.filter((item) => !item.dynamicIndividual || showIndividualNav);
+    const visibleQuickChips = QUICK_CHIPS.filter(([, , isDyn]) => !isDyn || showIndividualNav);
+
     const bandsHtml = `<div class="conso-pm-bands" aria-hidden="true">${BAND_COLORS.map((c) => `<i class="conso-pm-band" style="--c:${c}"></i>`).join('')}</div>`;
-    const drawerItemsHtml = NAV_ITEMS.map((item, idx) => {
+    const drawerItemsHtml = visibleNavItems.map((item, idx) => {
       const isHere = item.id === currentId;
       const here = isHere ? '<span class="conso-pm-here" data-pm-fade>Here</span>' : '';
       const glyphSvg = GLYPH_SVGS[idx % GLYPH_SVGS.length];
@@ -540,7 +595,7 @@ export function PublicFestivalMenu({
       `;
     }).join('');
 
-    const chipsHtml = QUICK_CHIPS.map(([label, path]) => {
+    const chipsHtml = visibleQuickChips.map(([label, path]) => {
       const itemId = path === '/candidate-search' ? 'find-me' : '';
       return `<a class="conso-pm-chip" href="${withTenantPath(path, tenantId, festivalId)}" data-pm-id="${itemId}" data-pm-to="${path}" data-nav-label="${label}">${label}</a>`;
     }).join('');

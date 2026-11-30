@@ -7,6 +7,7 @@ import { DevConfig } from '@/core/config/dev_config';
 import { authService } from '@/services/authService';
 import { ConsoliumLogo } from '@/components/ui/ConsoliumLogo';
 import { applyPortalPwaMetadata } from '@/core/utils/portalPwaMetadata';
+import { PortalInstallPrompt } from '@/components/pwa/PortalInstallPrompt';
 import { Link } from 'expo-router';
 
 const palette = {
@@ -94,6 +95,7 @@ export default function LoginScreen() {
             Team Leader? Open Team Leader login
           </Link>
         </View>
+        <PortalInstallPrompt portal="main" />
       </View>
     </ScrollView>
   );

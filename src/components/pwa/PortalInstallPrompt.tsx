@@ -76,7 +76,7 @@ export function PortalInstallPrompt({ portal = 'main' }: { portal?: InstallPorta
     };
   }, [portal]);
 
-  if (Platform.OS !== 'web' || isStandalone || dismissed || (width >= 900 && !installEvent)) return null;
+  if (Platform.OS !== 'web' || isStandalone || dismissed || (width >= 1200 && device === 'other' && !installEvent)) return null;
 
   const handleInstall = async () => {
     if (!installEvent) return;

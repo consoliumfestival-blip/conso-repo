@@ -30,6 +30,9 @@ export default function Root({ children }: PropsWithChildren) {
         ` }} />
         <script dangerouslySetInnerHTML={{ __html: `
           (function(){var p=location.pathname;if(/^\\/candidate(\\/|$)/.test(p)){document.documentElement.setAttribute('data-public-candidate','');var l=document.createElement('link');l.id='candidate-portal-manifest';l.rel='manifest';l.href='/candidate-manifest.json';document.head.appendChild(l);window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__candidatePortalInstallEvent=e;window.dispatchEvent(new Event('candidateportalinstallavailable'));});window.addEventListener('appinstalled',function(){try{localStorage.setItem('conso_candidate_app_installed_v1','1');}catch(_){}window.__candidatePortalInstallEvent=null;});if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{scope:'/candidate/'}).catch(function(){});},{once:true});}return;}if(/^\\/candidate-search(\\/|$)/.test(p)){document.documentElement.setAttribute('data-public-candidate','');return;}if(p==='/'||/^\\/(leaderboard|participant-result|unavailable)(\\/|$)/.test(p))return;
+          window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__mainPortalInstallEvent=e;window.dispatchEvent(new Event('mainportalinstallavailable'));});
+          window.addEventListener('appinstalled',function(){window.__mainPortalInstallEvent=null;});
+          if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});},{once:true});}
           document.documentElement.setAttribute('data-private-loading','');
         })();
         ` }} />

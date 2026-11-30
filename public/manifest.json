@@ -1,8 +1,8 @@
 {
   "name": "Consolium",
   "short_name": "Consolium",
-  "id": "/",
-  "start_url": "/?installedPortal=main",
+  "id": "/login",
+  "start_url": "/login?installedPortal=main",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",

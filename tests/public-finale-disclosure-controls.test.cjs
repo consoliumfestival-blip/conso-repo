@@ -527,9 +527,17 @@ test('main domain root routes to /explore, /login stays auth entry, and Find Me 
   const rootFn = fs.readFileSync(path.join(root, 'functions/index.ts'), 'utf8');
   const rootApp = fs.readFileSync(path.join(root, 'src/app/index.tsx'), 'utf8');
   const candidateSearch = fs.readFileSync(path.join(root, 'src/app/(public)/candidate-search.tsx'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/manifest.json'), 'utf8'));
+  const routes = JSON.parse(fs.readFileSync(path.join(root, 'public/_routes.json'), 'utf8'));
+  const loginTsx = fs.readFileSync(path.join(root, 'src/app/(auth)/login.tsx'), 'utf8');
+  const htmlTsx = fs.readFileSync(path.join(root, 'src/app/+html.tsx'), 'utf8');
 
   assert.match(rootFn, /\/explore\.html/);
   assert.match(rootApp, /window\.location\.replace\('\/explore'\)/);
+  assert.equal(manifest.start_url, '/login?installedPortal=main');
+  assert.equal(routes.include.includes('/'), true);
+  assert.match(loginTsx, /<PortalInstallPrompt\s+portal="main"\s*\/>/);
+  assert.match(htmlTsx, /__mainPortalInstallEvent/);
   assert.match(candidateSearch, /params\.tenant_id \|\| params\.festival_id[\s\S]*ScopedCandidateSearchPage[\s\S]*DualCandidateSearchPage/);
   assert.match(candidateSearch, /DEFAULT_TENANT_ID/);
   assert.match(candidateSearch, /CAMPUS_TENANT_ID/);

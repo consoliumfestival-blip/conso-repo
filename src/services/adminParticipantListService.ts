@@ -87,7 +87,7 @@ export async function loadAdminExportRegistrations(festivalId: string, itemId: s
   let lastId: string | null = null;
   for (;;) {
     let query = supabase.from('registrations')
-      .select('id, item_id, participant_id, organisation_id, tenant_id, festival_id, entry_kind, status, is_verified, code_letter')
+      .select('id, item_id, participant_id, organisation_id, tenant_id, festival_id, entry_kind, entry_chest_number, status, is_verified, code_letter')
       .eq('festival_id', festivalId).order('id').limit(BATCH_SIZE);
     if (itemId) query = query.eq('item_id', itemId);
     if (lastId) query = query.gt('id', lastId);
@@ -105,7 +105,7 @@ export async function loadAdminExportRegistrations(festivalId: string, itemId: s
 // linked to a visible team participant. Each branch remains subject to table RLS.
 export async function loadAdminTeamExportRegistrations(festivalId: string, teamId: string, participantIds: string[]) {
   const registrations = new Map<string, any>();
-  const columns = 'id, item_id, participant_id, organisation_id, tenant_id, festival_id, entry_kind, status, is_verified, code_letter';
+  const columns = 'id, item_id, participant_id, organisation_id, tenant_id, festival_id, entry_kind, entry_chest_number, status, is_verified, code_letter';
   const readRegistrations = async (kind: 'team' | 'direct' | 'group', ids: string[] = []) => {
     let lastId: string | null = null;
     for (;;) {

@@ -5,6 +5,7 @@ import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { supabase } from '@/core/config/supabase';
 import { applyMonochromePdfTheme } from '@/utils/pdfTheme';
+import { buildPodiumWinnerRows, type PodiumOrder } from '@/utils/podiumWinnersExport';
 
 export type ExportParticipant = {
   id: string;
@@ -35,6 +36,7 @@ export type ExportAssignment = {
   participant_id: string;
   item_id: string;
   entry_kind?: string | null;
+  entry_chest_number?: string | null;
   is_group?: boolean;
   registration_status?: string | null;
   is_verified?: boolean | null;
@@ -614,6 +616,122 @@ export function downloadTeamSelectedResultsPdf(args: {
   const safeTeam = (safeText(args.teamName) || (args.groupByTeam ? 'all-teams' : 'team')).replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '');
   doc.save(`team-results-${safeTeam}.pdf`);
   return { itemCount: groups.size };
+}
+
+/** 1st, 2nd, and 3rd place winners PDF (including group items) ordered by team or chest number. */
+export function downloadPodiumWinnersPdf(args: {
+  teamName?: string;
+  festivalName?: string | null;
+  selectedItemIds: string[];
+  participants: ExportParticipant[];
+  items: ExportItem[];
+  assignments: ExportAssignment[];
+  results: ExportItemResult[];
+  orderBy: PodiumOrder;
+}) {
+  requireWebPdf();
+  if (!args.selectedItemIds.length) throw new Error('Select at least one program for this report.');
+
+  const winnerRows = buildPodiumWinnerRows({
+    selectedItemIds: args.selectedItemIds,
+    participants: args.participants,
+    items: args.items,
+    assignments: args.assignments,
+    results: args.results,
+    orderBy: args.orderBy,
+    teamNameFallback: args.teamName,
+  });
+
+  if (!winnerRows.length) {
+    throw new Error('No 1st, 2nd, or 3rd place published winners match the selected filters.');
+  }
+
+  const doc = createMonochromePdf(new jsPDF({ orientation: 'portrait', unit: 'mm', format: [PAGE_WIDTH, PAGE_HEIGHT_F4] }));
+  const orderLabel = args.orderBy === 'team' ? 'Team-wise (Chest No. order)' : 'Chest Number order';
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.setTextColor(...INK);
+  doc.text('1ST, 2ND & 3RD PLACE WINNERS', PAGE_WIDTH / 2, 16, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`Order: ${orderLabel} · Scope: ${safeText(args.teamName) || 'All teams'}`, PRINT_MARGIN, 22);
+  doc.text(`Festival: ${safeText(args.festivalName) || '—'}`, PAGE_WIDTH - PRINT_MARGIN, 22, { align: 'right' });
+
+  let cursorY = 27;
+
+  if (args.orderBy === 'team') {
+    const teamGroups = new Map<string, { teamName: string; rows: typeof winnerRows }>();
+    winnerRows.forEach((row) => {
+      const existing = teamGroups.get(row.teamKey) ?? { teamName: row.teamName, rows: [] };
+      existing.rows.push(row);
+      teamGroups.set(row.teamKey, existing);
+    });
+
+    for (const { teamName, rows } of teamGroups.values()) {
+      if (cursorY > PAGE_HEIGHT_F4 - 30) {
+        doc.addPage();
+        cursorY = PRINT_MARGIN + 7;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(...INK);
+      doc.text(`TEAM: ${safeText(teamName)} (${rows.length})`, PRINT_MARGIN, cursorY);
+      cursorY += 5;
+
+      autoTable(doc, {
+        startY: cursorY,
+        head: [['Chest No.', 'Winner / Group Members', 'Program', 'Category', 'Place', 'Grade', 'Points']],
+        body: rows.map((row) => [row.chestNumber, row.winnerDisplay, row.programLabel, row.categoryLabel, row.placeLabel, row.grade, row.points]),
+        margin: { left: PRINT_MARGIN, right: PRINT_MARGIN, top: 13, bottom: PRINT_MARGIN + 4 },
+        theme: 'grid',
+        styles: { font: 'helvetica', fontSize: 7.3, textColor: INK, lineColor: GRID, lineWidth: 0.2, cellPadding: 1.6, overflow: 'linebreak', minCellHeight: 5.5, valign: 'middle' },
+        headStyles: { fillColor: [255, 255, 255], textColor: INK, fontStyle: 'bold', lineWidth: 0.3 },
+        columnStyles: {
+          0: { cellWidth: 20, halign: 'center' },
+          1: { cellWidth: 66 },
+          2: { cellWidth: 46 },
+          3: { cellWidth: 20, halign: 'center' },
+          4: { cellWidth: 13, halign: 'center', fontStyle: 'bold' },
+          5: { cellWidth: 12, halign: 'center' },
+          6: { cellWidth: 13, halign: 'center' },
+        },
+        rowPageBreak: 'avoid',
+        didDrawPage: (hook) => {
+          if (hook.pageNumber > 1) drawRepeatedHeader(doc, `1st, 2nd & 3rd Winners · ${safeText(teamName)}`);
+        },
+      });
+      cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY + 10) + 6;
+    }
+  } else {
+    autoTable(doc, {
+      startY: cursorY,
+      head: [['Chest No.', 'Winner / Group Members', 'Team', 'Program', 'Cat.', 'Place', 'Grade', 'Pts']],
+      body: winnerRows.map((row) => [row.chestNumber, row.winnerDisplay, row.teamName, row.programLabel, row.categoryLabel, row.placeLabel, row.grade, row.points]),
+      margin: { left: PRINT_MARGIN, right: PRINT_MARGIN, top: 13, bottom: PRINT_MARGIN + 4 },
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 7.1, textColor: INK, lineColor: GRID, lineWidth: 0.2, cellPadding: 1.5, overflow: 'linebreak', minCellHeight: 5.5, valign: 'middle' },
+      headStyles: { fillColor: [255, 255, 255], textColor: INK, fontStyle: 'bold', lineWidth: 0.3 },
+      columnStyles: {
+        0: { cellWidth: 18, halign: 'center' },
+        1: { cellWidth: 54 },
+        2: { cellWidth: 30 },
+        3: { cellWidth: 38 },
+        4: { cellWidth: 16, halign: 'center' },
+        5: { cellWidth: 12, halign: 'center', fontStyle: 'bold' },
+        6: { cellWidth: 11, halign: 'center' },
+        7: { cellWidth: 11, halign: 'center' },
+      },
+      rowPageBreak: 'avoid',
+      didDrawPage: (hook) => {
+        if (hook.pageNumber > 1) drawRepeatedHeader(doc, `1st, 2nd & 3rd Winners · ${safeText(args.teamName) || 'All teams'}`);
+      },
+    });
+  }
+
+  pageFooter(doc, PAGE_HEIGHT_F4);
+  const safeScope = (safeText(args.teamName) || 'all-teams').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '');
+  doc.save(`podium-winners-${safeScope}-${args.orderBy}.pdf`);
+  return { winnerCount: winnerRows.length };
 }
 
 /** Item verification report shared by Admin and Team Leader scopes. */

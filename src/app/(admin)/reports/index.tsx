@@ -13,7 +13,7 @@ import { loadAdminExportGroupMembers, loadAdminExportPeople, loadAdminExportRegi
 import type { ExportAssignment, ExportItem, ExportParticipant } from '@/services/participantExportService';
 import { scheduleService } from '@/services/scheduleService';
 
-type ReportKind = 'program_list' | 'team_items' | 'participant_slips' | 'team_results' | 'festival_schedule' | 'venue_schedule' | 'organisation_schedule' | 'blank_schedule' | 'team_attendance' | 'chance_sheet';
+type ReportKind = 'program_list' | 'team_items' | 'participant_slips' | 'team_results' | 'podium_winners' | 'festival_schedule' | 'venue_schedule' | 'organisation_schedule' | 'blank_schedule' | 'team_attendance' | 'chance_sheet';
 
 const CATEGORY_EQUIVALENTS: Record<string, string> = {
   JUNIOR: 'JR', JR: 'JR', SENIOR: 'SR', SR: 'SR', CAMPUS: 'CA', CA: 'CA', GENERAL: 'GN', GN: 'GN',
@@ -34,6 +34,7 @@ const REPORT_OPTIONS: { value: ReportKind; label: string; detail: string }[] = [
   { value: 'team_items', label: 'Team item list', detail: 'A selected team’s participants grouped by program.' },
   { value: 'participant_slips', label: 'Participant slips', detail: 'Printable slips showing each participant’s assigned programs.' },
   { value: 'team_results', label: 'Selected team program results', detail: 'Stored published points, rank and grade for selected programs assigned to one team.' },
+  { value: 'podium_winners', label: '1st, 2nd & 3rd place winners', detail: 'Published 1st, 2nd and 3rd place winners (including group items) ordered by team or chest number.' },
   { value: 'festival_schedule', label: 'Festival master schedule', detail: 'The complete festival schedule in the existing official PDF format.' },
   { value: 'venue_schedule', label: 'Venue-wise schedule', detail: 'The festival schedule using the existing venue-wise PDF format.' },
   { value: 'organisation_schedule', label: 'Organisation-wise schedule', detail: 'Schedule entries grouped with the participant list.' },
@@ -71,11 +72,13 @@ export default function ReportsAndPrintouts() {
   const [teamItemProgramSearch, setTeamItemProgramSearch] = useState('');
   const [teamResultItemIds, setTeamResultItemIds] = useState<Set<string>>(new Set());
   const [teamResultsProgramFilter, setTeamResultsProgramFilter] = useState<'published' | 'all'>('published');
+  const [podiumOrder, setPodiumOrder] = useState<'team' | 'chest'>('team');
   const [programSelectorOpen, setProgramSelectorOpen] = useState(false);
   const [programSearch, setProgramSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const participantReport = ['program_list', 'team_items', 'participant_slips', 'team_results'].includes(report);
+  const participantReport = ['program_list', 'team_items', 'participant_slips', 'team_results', 'podium_winners'].includes(report);
+  const resultsBasedReport = report === 'team_results' || report === 'podium_winners';
   const scheduleReport = ['festival_schedule', 'venue_schedule', 'organisation_schedule', 'blank_schedule', 'team_attendance'].includes(report);
   const filterWidth = compact ? (width >= 480 ? '48%' : '100%') : '23%';
 
@@ -91,7 +94,7 @@ export default function ReportsAndPrintouts() {
       const { loadAdminLeaderboardPublishedItemIds } = await import('@/services/participantExportService');
       return loadAdminLeaderboardPublishedItemIds({ tenantId: tenantId!, festivalId: festival!.id });
     },
-    enabled: !!tenantId && !!festival?.id && report === 'team_results' && teamResultsProgramFilter === 'published',
+    enabled: !!tenantId && !!festival?.id && resultsBasedReport && teamResultsProgramFilter === 'published',
     retry: false,
   });
   const scheduleQuery = useQuery({
@@ -160,17 +163,17 @@ export default function ReportsAndPrintouts() {
     if (!festival?.id) return 'No active festival is available for this account.';
     if (itemsLoading) return 'Loading programs…';
     if (itemsError) return 'Could not load programs. Retry the request.';
-    if (participantReport && (needsTeam || teamId !== 'All' || report === 'team_results')) {
+    if (participantReport && (needsTeam || teamId !== 'All' || resultsBasedReport)) {
       if (teamsQuery.isLoading) return 'Loading team options…';
       if (teamsQuery.isError) return 'Could not load team options. Retry the request.';
       if (needsTeam && !selectedTeam) return 'Select a team for this report.';
       if (teamId !== 'All' && !selectedTeam) return 'Select an available team.';
     }
-    if (report === 'team_results' && teamResultsProgramFilter === 'published') {
+    if (resultsBasedReport && teamResultsProgramFilter === 'published') {
       if (publishedResultItemsQuery.isLoading) return 'Loading competitions published in Leaderboard Management…';
       if (publishedResultItemsQuery.isError) return 'Could not load Leaderboard Management published competitions. Retry the request.';
     }
-    if (report === 'team_results' && !teamResultsPrograms.some((program) => teamResultItemIds.has(program.id))) return 'Select one or more eligible programs for this report.';
+    if (resultsBasedReport && !teamResultsPrograms.some((program) => teamResultItemIds.has(program.id))) return 'Select one or more eligible programs for this report.';
     if (report === 'team_items' && !selectedTeamItemCount) return 'Select one or more programs for this category and stage type.';
     if (needsSelectedItem && !selectedItem) return report === 'program_list' && fileType === 'CSV'
       ? 'Select a program for the selected-program CSV.'
@@ -280,7 +283,7 @@ export default function ReportsAndPrintouts() {
       if (report === 'program_list' && fileType === 'PDF' && !selectedItem) throw new Error('Select a program to create this report.');
       if (needsTeam && !selectedTeam) throw new Error('Select a team to create this report.');
       if (report === 'team_items' && !selectedTeamItemCount) throw new Error('Select one or more programs available for this stage and category.');
-      if (report === 'team_results' && teamId !== 'All' && !selectedTeam) throw new Error('Select a team to create this report.');
+      if (resultsBasedReport && teamId !== 'All' && !selectedTeam) throw new Error('Select a team to create this report.');
       const selectedTeamPeople = selectedTeam ? await loadAdminExportPeople(festival.id, selectedTeam.id, null) : null;
       const selectedTeamParticipantIds = selectedTeamPeople?.map((person: any) => person.id) ?? [];
       const registrations = selectedTeam
@@ -289,7 +292,7 @@ export default function ReportsAndPrintouts() {
       const selectedResultItems = teamResultsPrograms.filter((item) => teamResultItemIds.has(item.id));
       const selectedResultItemIds = selectedResultItems.map((item) => item.id);
       const selectedTeamItemIds = teamItemPrograms.filter((item) => teamItemProgramIds.has(item.id)).map((item) => item.id);
-      const teamRegistrations = registrations.filter((row: any) => report === 'team_results'
+      const teamRegistrations = registrations.filter((row: any) => resultsBasedReport
         ? selectedResultItemIds.includes(row.item_id)
         : report === 'team_items' ? selectedTeamItemIds.includes(row.item_id)
         : itemId === 'All' || row.item_id === itemId);
@@ -316,33 +319,46 @@ export default function ReportsAndPrintouts() {
         const ids: string[] = registration.participant_id ? [registration.participant_id] : membersByRegistration.get(registration.id) ?? [];
         return ids.filter((id) => personById.has(id)).map((id) => ({
           registration_id: registration.id, participant_id: id, item_id: registration.item_id,
-          entry_kind: registration.entry_kind,
+          entry_kind: registration.entry_kind, entry_chest_number: registration.entry_chest_number,
           is_group: !registration.participant_id,
           registration_status: registration.status, is_verified: registration.is_verified,
           organisation_id: registration.organisation_id || personById.get(id)?.organisation_id,
           organisation_name: personById.get(id)?.organisation_name,
         }));
       });
-      if (report === 'team_results') {
+      if (resultsBasedReport) {
         if (!tenantId) throw new Error('Sign in to an admin account to create this report.');
         if (!selectedResultItemIds.length) throw new Error('Select one or more programs for this report.');
-        const { downloadTeamSelectedResultsPdf, loadAdminPublishedItemResults } = await import('@/services/participantExportService');
+        const { downloadPodiumWinnersPdf, downloadTeamSelectedResultsPdf, loadAdminPublishedItemResults } = await import('@/services/participantExportService');
         const results = await loadAdminPublishedItemResults({
           tenantId,
           festivalId: festival.id,
           registrationIds: teamRegistrations.map((registration: any) => registration.id),
           itemIds: selectedResultItemIds,
         });
-        downloadTeamSelectedResultsPdf({
-          teamName: selectedTeam?.label,
-          groupByTeam: !selectedTeam,
-          festivalName: festival.custom_name || `Festival ${festival.festival_year}`,
-          selectedItemIds: selectedResultItemIds,
-          participants: people,
-          items,
-          assignments,
-          results,
-        });
+        if (report === 'podium_winners') {
+          downloadPodiumWinnersPdf({
+            teamName: selectedTeam?.label,
+            festivalName: festival.custom_name || `Festival ${festival.festival_year}`,
+            selectedItemIds: selectedResultItemIds,
+            participants: people,
+            items,
+            assignments,
+            results,
+            orderBy: podiumOrder,
+          });
+        } else {
+          downloadTeamSelectedResultsPdf({
+            teamName: selectedTeam?.label,
+            groupByTeam: !selectedTeam,
+            festivalName: festival.custom_name || `Festival ${festival.festival_year}`,
+            selectedItemIds: selectedResultItemIds,
+            participants: people,
+            items,
+            assignments,
+            results,
+          });
+        }
         return;
       }
       const { downloadItemVerificationPdf, downloadTeamItemParticipantsPdf, downloadTeamParticipantSlipsPdf } = await import('@/services/participantExportService');
@@ -378,7 +394,8 @@ export default function ReportsAndPrintouts() {
           <Filter width={filterWidth} label="Report" value={report} onChange={(value) => { setReport(value as ReportKind); if (value !== 'program_list') setFileType('PDF'); if (value === 'chance_sheet') setCategoryCode('All'); }} options={REPORT_OPTIONS.map(({ value, label }) => ({ value, label }))} />
           {report === 'program_list' ? <Filter width={filterWidth} label="File type" value={fileType} onChange={(value) => setFileType(value as 'PDF' | 'CSV')} options={reportFormatOptions} /> : null}
           {report === 'program_list' && fileType === 'CSV' ? <Filter width={filterWidth} label="Programs" value={programScope} onChange={(value) => setProgramScope(value as 'all' | 'selected')} options={[{ value: 'all', label: 'All permitted programs' }, { value: 'selected', label: 'Selected program only' }]} /> : null}
-          {participantReport ? <Filter width={filterWidth} label="Team" value={teamId} onChange={(value) => setTeamId(value)} options={[...(needsTeam ? [] : [{ value: 'All', label: report === 'team_results' ? 'All teams' : 'All permitted teams' }]), ...(teamsQuery.data ?? []).map((team) => ({ value: team.id, label: team.label }))]} placeholder={needsTeam ? 'Select a team' : undefined} /> : null}
+          {participantReport ? <Filter width={filterWidth} label="Team" value={teamId} onChange={(value) => setTeamId(value)} options={[...(needsTeam ? [] : [{ value: 'All', label: resultsBasedReport ? 'All teams' : 'All permitted teams' }]), ...(teamsQuery.data ?? []).map((team) => ({ value: team.id, label: team.label }))]} placeholder={needsTeam ? 'Select a team' : undefined} /> : null}
+          {report === 'podium_winners' ? <Filter width={filterWidth} label="Order" value={podiumOrder} onChange={(value) => setPodiumOrder(value as 'team' | 'chest')} options={[{ value: 'team', label: 'Team-wise (Chest No.)' }, { value: 'chest', label: 'Chest Number order' }]} /> : null}
           {report !== 'chance_sheet' ? <Filter width={filterWidth} label="Category" value={categoryCode} onChange={(value) => {
             setCategoryCode(value);
             setItemId('All');
@@ -395,7 +412,7 @@ export default function ReportsAndPrintouts() {
               return item ? itemMatchesStageType(item, scope) : false;
             })));
           }} options={[{ value: 'all', label: 'All programs' }, { value: 'on_stage', label: 'On Stage' }, { value: 'off_stage', label: 'Off Stage' }]} /> : null}
-          {report !== 'team_results' && report !== 'team_items' ? <Filter width={filterWidth} label="Program" value={itemId} onChange={setItemId} options={needsSelectedItem ? visibleProgramOptions.filter((option) => option.value !== 'All') : visibleProgramOptions} placeholder={needsSelectedItem ? 'Select a program' : undefined} /> : null}
+          {!resultsBasedReport && report !== 'team_items' ? <Filter width={filterWidth} label="Program" value={itemId} onChange={setItemId} options={needsSelectedItem ? visibleProgramOptions.filter((option) => option.value !== 'All') : visibleProgramOptions} placeholder={needsSelectedItem ? 'Select a program' : undefined} /> : null}
         </View>
         {report === 'team_items' ? <View style={{ gap: 8 }}>
           <Text style={{ color: ui.colors.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.7 }}>SELECT PROGRAMS ({selectedTeamItemCount} selected)</Text>
@@ -431,7 +448,7 @@ export default function ReportsAndPrintouts() {
             </ScrollView> : <Text style={{ fontSize: 12, color: ui.colors.textMuted }}>{teamItemStageScope === 'on_stage' ? 'No on-stage programs match this category.' : teamItemStageScope === 'off_stage' ? 'No off-stage programs match this category.' : 'No programs match this category.'}</Text>}
           </View> : null}
         </View> : null}
-        {report === 'team_results' ? <View style={{ gap: 8 }}>
+        {resultsBasedReport ? <View style={{ gap: 8 }}>
           <Filter width="100%" label="Program filter" value={teamResultsProgramFilter} onChange={(value) => setTeamResultsProgramFilter(value as 'published' | 'all')} options={[{ value: 'published', label: 'Published in Leaderboard Management' }, { value: 'all', label: 'All programs' }]} />
           <Text style={{ color: ui.colors.textMuted, fontSize: 11, fontWeight: '700', letterSpacing: 0.7 }}>SELECT PROGRAMS ({selectedTeamResultItemCount} selected)</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Select programs" accessibilityState={{ expanded: programSelectorOpen }} onPress={() => setProgramSelectorOpen((open) => !open)} style={{ minHeight: 42, borderWidth: 1, borderColor: ui.colors.border, borderRadius: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: ui.colors.surface }}>
@@ -458,7 +475,7 @@ export default function ReportsAndPrintouts() {
         </View> : null}
         {((participantReport && teamsQuery.isLoading) || itemsLoading || festivalLoading || (scheduleReport && scheduleQuery.isLoading)) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><ActivityIndicator size="small" color={ui.colors.primary} /><Text style={{ fontSize: 12, color: ui.colors.textMuted }}>Loading report options…</Text></View> : null}
         {participantReport && teamsQuery.isError ? <Text accessibilityRole="alert" style={{ color: ui.colors.danger, fontSize: 12 }}>Could not load team options. Retry before exporting a team report.</Text> : null}
-        {report === 'team_results' && publishedResultItemsQuery.isError ? <TouchableOpacity accessibilityRole="button" onPress={() => void publishedResultItemsQuery.refetch()} style={{ paddingVertical: 8 }}><Text style={{ color: ui.colors.primary, fontWeight: '700', fontSize: 12 }}>Retry published competitions</Text></TouchableOpacity> : null}
+        {resultsBasedReport && publishedResultItemsQuery.isError ? <TouchableOpacity accessibilityRole="button" onPress={() => void publishedResultItemsQuery.refetch()} style={{ paddingVertical: 8 }}><Text style={{ color: ui.colors.primary, fontWeight: '700', fontSize: 12 }}>Retry published competitions</Text></TouchableOpacity> : null}
         {festivalError ? <TouchableOpacity accessibilityRole="button" onPress={() => void retryFestival()} style={{ paddingVertical: 8 }}><Text style={{ color: ui.colors.primary, fontWeight: '700', fontSize: 12 }}>Retry active festival</Text></TouchableOpacity> : null}
         {!festivalLoading && !festivalError && !festival?.id ? <TouchableOpacity accessibilityRole="button" onPress={() => void retryFestival()} style={{ paddingVertical: 8 }}><Text style={{ color: ui.colors.primary, fontWeight: '700', fontSize: 12 }}>Check active festival again</Text></TouchableOpacity> : null}
         {itemsError ? <TouchableOpacity accessibilityRole="button" onPress={() => void retryItems()} style={{ paddingVertical: 8 }}><Text style={{ color: ui.colors.primary, fontWeight: '700', fontSize: 12 }}>Retry programs</Text></TouchableOpacity> : null}
@@ -471,7 +488,7 @@ export default function ReportsAndPrintouts() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}><FileText size={18} color={ui.colors.primary} /><Text style={{ fontSize: 15, fontWeight: '800', color: ui.colors.text }}>Download</Text></View>
         <Text style={{ color: ui.colors.textMuted, fontSize: 12 }}>Your current access limits the records in this report.</Text>
         <View style={{ gap: 11, paddingVertical: 2 }}>
-          {[['Report', reportMeta.label], ['Programs', report === 'team_results' ? `${teamResultsPrograms.filter((item) => teamResultItemIds.has(item.id)).length} selected` : report === 'team_items' ? `${selectedTeamItemCount} selected` : itemId === 'All' ? 'All permitted programs' : selectedItem?.item_name_en || selectedItem?.item_name_ml || selectedItem?.item_code || 'Selected program'], ...(participantReport ? [['Team', selectedTeam?.label || (teamId === 'All' ? (report === 'team_results' ? 'All teams' : 'All permitted teams') : 'Selected team')]] : []), ...(report !== 'chance_sheet' ? [['Category', categoryCode === 'All' ? 'All permitted' : categoryCode]] : []), ...(report === 'team_items' ? [['Stage type', teamItemStageScope === 'off_stage' ? 'Off stage' : teamItemStageScope === 'on_stage' ? 'On stage' : 'All programs']] : []), ['File type', fileType]].map(([label, value]) => <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}><Text style={{ color: ui.colors.textMuted, fontSize: 11 }}>{label}</Text><Text numberOfLines={2} style={{ flex: 1, textAlign: 'right', color: ui.colors.text, fontSize: 11, fontWeight: '600' }}>{value}</Text></View>)}
+          {[['Report', reportMeta.label], ['Programs', resultsBasedReport ? `${teamResultsPrograms.filter((item) => teamResultItemIds.has(item.id)).length} selected` : report === 'team_items' ? `${selectedTeamItemCount} selected` : itemId === 'All' ? 'All permitted programs' : selectedItem?.item_name_en || selectedItem?.item_name_ml || selectedItem?.item_code || 'Selected program'], ...(participantReport ? [['Team', selectedTeam?.label || (teamId === 'All' ? (resultsBasedReport ? 'All teams' : 'All permitted teams') : 'Selected team')]] : []), ...(report === 'podium_winners' ? [['Order', podiumOrder === 'team' ? 'Team-wise (Chest No.)' : 'Chest Number order']] : []), ...(report !== 'chance_sheet' ? [['Category', categoryCode === 'All' ? 'All permitted' : categoryCode]] : []), ...(report === 'team_items' ? [['Stage type', teamItemStageScope === 'off_stage' ? 'Off stage' : teamItemStageScope === 'on_stage' ? 'On stage' : 'All programs']] : []), ['File type', fileType]].map(([label, value]) => <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}><Text style={{ color: ui.colors.textMuted, fontSize: 11 }}>{label}</Text><Text numberOfLines={2} style={{ flex: 1, textAlign: 'right', color: ui.colors.text, fontSize: 11, fontWeight: '600' }}>{value}</Text></View>)}
         </View>
         <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !canDownload, busy }} disabled={!canDownload} onPress={download} style={{ minHeight: 44, borderRadius: 8, backgroundColor: ui.colors.buttonPrimary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: canDownload ? 1 : 0.55 }}>
           {busy ? <ActivityIndicator size="small" color={ui.colors.buttonForeground} /> : <Download size={16} color={ui.colors.buttonForeground} />}

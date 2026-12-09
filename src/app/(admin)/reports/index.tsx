@@ -302,7 +302,7 @@ export default function ReportsAndPrintouts() {
         ...groupMembers.map((member) => member.participant_id),
       ])) as string[];
       const rawPeople = selectedTeamPeople ?? (participantIds.length
-        ? await loadAdminExportPeople(festival.id, null, participantIds)
+        ? await loadAdminExportPeople(festival.id, null, participantIds.length > 200 ? null : participantIds)
         : []);
       let people: ExportParticipant[] = rawPeople.map((person: any) => ({
         id: person.id, name: person.name, chest_number: person.chest_number,
@@ -333,7 +333,7 @@ export default function ReportsAndPrintouts() {
         const results = await loadAdminPublishedItemResults({
           tenantId,
           festivalId: festival.id,
-          registrationIds: teamRegistrations.map((registration: any) => registration.id),
+          registrationIds: selectedTeam ? teamRegistrations.map((registration: any) => registration.id) : null,
           itemIds: selectedResultItemIds,
         });
         if (report === 'podium_winners') {
@@ -486,7 +486,7 @@ export default function ReportsAndPrintouts() {
 
       <SsfCard style={{ width: compact ? '100%' : 300, gap: 16, alignSelf: compact ? 'stretch' : 'flex-start' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}><FileText size={18} color={ui.colors.primary} /><Text style={{ fontSize: 15, fontWeight: '800', color: ui.colors.text }}>Download</Text></View>
-        <Text style={{ color: ui.colors.textMuted, fontSize: 12 }}>Your current access limits the records in this report.</Text>
+        <Text style={{ color: ui.colors.textMuted, fontSize: 12 }}>Includes all matching records within your account’s scope.</Text>
         <View style={{ gap: 11, paddingVertical: 2 }}>
           {[['Report', reportMeta.label], ['Programs', resultsBasedReport ? `${teamResultsPrograms.filter((item) => teamResultItemIds.has(item.id)).length} selected` : report === 'team_items' ? `${selectedTeamItemCount} selected` : itemId === 'All' ? 'All permitted programs' : selectedItem?.item_name_en || selectedItem?.item_name_ml || selectedItem?.item_code || 'Selected program'], ...(participantReport ? [['Team', selectedTeam?.label || (teamId === 'All' ? (resultsBasedReport ? 'All teams' : 'All permitted teams') : 'Selected team')]] : []), ...(report === 'podium_winners' ? [['Order', podiumOrder === 'team' ? 'Team-wise (Chest No.)' : 'Chest Number order']] : []), ...(report !== 'chance_sheet' ? [['Category', categoryCode === 'All' ? 'All permitted' : categoryCode]] : []), ...(report === 'team_items' ? [['Stage type', teamItemStageScope === 'off_stage' ? 'Off stage' : teamItemStageScope === 'on_stage' ? 'On stage' : 'All programs']] : []), ['File type', fileType]].map(([label, value]) => <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}><Text style={{ color: ui.colors.textMuted, fontSize: 11 }}>{label}</Text><Text numberOfLines={2} style={{ flex: 1, textAlign: 'right', color: ui.colors.text, fontSize: 11, fontWeight: '600' }}>{value}</Text></View>)}
         </View>

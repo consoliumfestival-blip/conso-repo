@@ -454,35 +454,45 @@ export async function loadAdminLeaderboardPublishedItemIds(input: {
   }
 }
 
-/** Load published result snapshots for the exact team roster and selected items. */
+/** Load published result snapshots for the exact team roster (or all teams) and selected items. */
 export async function loadAdminPublishedItemResults(input: {
   festivalId: string;
   tenantId: string;
-  registrationIds: string[];
+  registrationIds?: string[] | null;
   itemIds: string[];
 }): Promise<ExportItemResult[]> {
-  const registrationIds = Array.from(new Set(input.registrationIds.filter(Boolean)));
   const itemIds = Array.from(new Set(input.itemIds.filter(Boolean)));
-  if (!registrationIds.length || !itemIds.length) return [];
+  if (!itemIds.length) return [];
+
+  const registrationIds = input.registrationIds
+    ? Array.from(new Set(input.registrationIds.filter(Boolean)))
+    : null;
+  if (registrationIds && !registrationIds.length) return [];
+
+  const registrationBatches: (string[] | null)[] = registrationIds
+    ? Array.from({ length: Math.ceil(registrationIds.length / 100) }, (_, i) => registrationIds.slice(i * 100, (i + 1) * 100))
+    : [null];
 
   const rows: ExportItemResult[] = [];
-  for (let registrationOffset = 0; registrationOffset < registrationIds.length; registrationOffset += 100) {
-    const registrationBatch = registrationIds.slice(registrationOffset, registrationOffset + 100);
+  for (const registrationBatch of registrationBatches) {
     for (let itemOffset = 0; itemOffset < itemIds.length; itemOffset += 100) {
       const itemBatch = itemIds.slice(itemOffset, itemOffset + 100);
       let offset = 0;
       while (true) {
-        const { data, error } = await supabase.from('results')
+        let query = supabase.from('results')
           .select('id,registration_id,item_id,points_awarded,points_calculation,rank,grade,published_at,result_status')
           .eq('tenant_id', input.tenantId)
           .eq('festival_id', input.festivalId)
           .eq('published', true)
-          .in('registration_id', registrationBatch)
           .in('item_id', itemBatch)
           .or('result_status.is.null,result_status.eq.published')
           .order('published_at', { ascending: false, nullsFirst: false })
           .order('id', { ascending: false })
           .range(offset, offset + 499);
+        if (registrationBatch) {
+          query = query.in('registration_id', registrationBatch);
+        }
+        const { data, error } = await query;
         if (error) throw error;
         const batch = (data ?? []) as ExportItemResult[];
         rows.push(...batch);
